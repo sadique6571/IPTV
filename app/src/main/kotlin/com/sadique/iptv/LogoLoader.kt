@@ -37,6 +37,7 @@ import java.util.concurrent.Executors
  */
 internal object LogoLoader {
     private const val MAX_LOGO_BYTES = 512 * 1024
+    private const val MAX_POSTER_BYTES = 4 * 1024 * 1024
     private const val MAX_DIMENSION = 192
     private const val CONNECT_TIMEOUT_MS = 6000
     private const val READ_TIMEOUT_MS = 10000
@@ -67,7 +68,9 @@ internal object LogoLoader {
     // In-flight requests (cacheKey -> waiting targets): a poster asked
     // twice while its first download is running attaches to the same
     // fetch instead of downloading twice. Guarded by `pending` itself.
-    private val pending = HashMap<String, MutableList<ImageView>>()
+    private data class Target(val view: ImageView, val missing: (() -> Unit)?)
+    @Volatile private var generation = 0L
+    private val pending = HashMap<String, MutableList<Target>>()
 
     // maxDimension: the hero banner loads posters larger (512) than
     // the 192px tiles — the cache key carries the size so a small
@@ -80,17 +83,19 @@ internal object LogoLoader {
         target: ImageView,
         maxDimension: Int = MAX_DIMENSION,
         background: Boolean = false,
+        onMissing: (() -> Unit)? = null,
     ) {
         target.tag = url
-        if (url.isEmpty()) return
+        if (url.isBlank()) { onMissing?.invoke(); return }
         val cacheKey = "$url|$maxDimension"
         cache(context).get(cacheKey)?.let {
             if (target.tag == url) target.setImageBitmap(it)
             return
         }
-        if (!claimFetch(cacheKey, target)) return
+        val epoch = generation
+        if (!claimFetch(cacheKey, Target(target, onMissing))) return
         executor(background).execute {
-            runFetch(context.applicationContext, cacheKey, url, maxDimension)
+            runFetch(context.applicationContext, cacheKey, url, maxDimension, epoch)
         }
     }
 
@@ -103,21 +108,23 @@ internal object LogoLoader {
             if (url.isEmpty()) continue
             val cacheKey = "$url|$maxDimension"
             if (cache(appContext).get(cacheKey) != null) continue
+            val epoch = generation
             if (!claimFetch(cacheKey, null)) continue
             executor(background = true).execute {
-                runFetch(appContext, cacheKey, url, maxDimension)
+                runFetch(appContext, cacheKey, url, maxDimension, epoch)
             }
         }
     }
 
     fun shutdown() {
+        synchronized(pending) { generation++; pending.clear() }
         pool.shutdownNow()
         prefetchPool.shutdownNow()
     }
 
     // Returns true when this caller owns the fetch; false when the
     // request attached to an in-flight one (or was already pending).
-    private fun claimFetch(cacheKey: String, target: ImageView?): Boolean {
+    private fun claimFetch(cacheKey: String, target: Target?): Boolean {
         synchronized(pending) {
             val waiting = pending[cacheKey]
             if (waiting != null) {
@@ -144,18 +151,16 @@ internal object LogoLoader {
         return pool
     }
 
-    private fun runFetch(context: Context, cacheKey: String, url: String, maxDimension: Int) {
-        try {
-            val bitmap = fetch(context, url, maxDimension)
-            val targets = synchronized(pending) { pending.remove(cacheKey) } ?: emptyList()
-            if (bitmap == null) return
-            cache(context).put(cacheKey, bitmap)
-            for (target in targets) {
-                target.post { if (target.tag == url) target.setImageBitmap(bitmap) }
+    private fun runFetch(context: Context, cacheKey: String, url: String, maxDimension: Int, epoch: Long) {
+        val bitmap = try { fetch(context, url, maxDimension) } catch (_: IOException) { null }
+        if (bitmap != null) cache(context).put(cacheKey, bitmap)
+        val targets = synchronized(pending) { if (epoch != generation) return else pending.remove(cacheKey) }.orEmpty()
+        for ((view, missing) in targets) {
+            view.post {
+                if (view.tag == url) {
+                    if (bitmap != null) view.setImageBitmap(bitmap) else missing?.invoke()
+                }
             }
-        } catch (_: IOException) {
-            // Logo stays blank; the letter tile behind it remains visible.
-            synchronized(pending) { pending.remove(cacheKey) }
         }
     }
 
@@ -166,7 +171,9 @@ internal object LogoLoader {
         if (uri.scheme != "https" && uri.scheme != "http") return null
         if (uri.host == null) return null
         val cacheDir = File(context.cacheDir, "logos").apply { mkdirs() }
-        val file = File(cacheDir, sha256(url) + ".img")
+        val isPoster = maxDimension > MAX_DIMENSION
+        val limit = if (isPoster) MAX_POSTER_BYTES else MAX_LOGO_BYTES
+        val file = File(cacheDir, sha256(if (isPoster) "$url|$maxDimension" else url) + ".img")
         if (file.exists() && file.length() in 1..MAX_LOGO_BYTES.toLong()) {
             decode(file.readBytes(), maxDimension)?.let { return it }
             file.delete()
@@ -195,13 +202,22 @@ internal object LogoLoader {
             while (true) {
                 val count = input.read(buffer)
                 if (count < 0) break
-                if (out.size() + count > MAX_LOGO_BYTES) return null
+                if (out.size() + count > limit) return null
                 out.write(buffer, 0, count)
             }
             out.toByteArray()
         }
         val bitmap = decode(bytes, maxDimension) ?: return null
-        runCatching { FileOutputStream(file).use { it.write(bytes) } }
+        runCatching {
+            val temp = File.createTempFile("img", ".tmp", cacheDir)
+            try {
+                FileOutputStream(temp).use { out ->
+                    if (bytes.size <= MAX_LOGO_BYTES) out.write(bytes)
+                    else bitmap.compress(Bitmap.CompressFormat.JPEG, 87, out)
+                }
+                temp.renameTo(file)
+            } finally { temp.delete() }
+        }
         return bitmap
     }
 

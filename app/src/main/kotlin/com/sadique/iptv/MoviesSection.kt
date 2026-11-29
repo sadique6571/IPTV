@@ -483,7 +483,7 @@ internal fun MainActivity.showMoviesDetails() {
     moviesDetailsPane.visibility = View.VISIBLE
     if (isTv) moviesHeaderButton.nextFocusDownId = movieFavButton.id
     movieFavButton.post {
-        if (moviesOpen && movieFavButton.isShown) {
+        if (moviesOpen && movieFavButton.isShown && (!isTv || initialDetailsFocusPending || !moviesDetailsPane.hasFocus())) {
             val action = when {
                 movieResumeButton.isShown && movieResumeButton.isEnabled -> movieResumeButton
                 moviePlayButton.isEnabled -> moviePlayButton
@@ -535,7 +535,7 @@ internal fun MainActivity.searchMovies() {
     // from it reaches the tabs. showMovieResults moves focus to the
     // first row when results arrive.
     movieSearchInput.requestFocus()
-    val knownTitles = movieFeedNew + movieFeedRecommended + movieFeedSeries + movieStore.favoritesList() +
+    val knownTitles = browseFeeds.values.flatten() + movieStore.favoritesList().filter { ProviderCatalog.watchPage(it.subjectId) == null } +
         movieStore.continueWatching().map { entry ->
             MovieBox.Movie(
                 subjectId = entry.subjectId,
@@ -657,16 +657,16 @@ internal fun MainActivity.continueRow(entry: MovieStore.ContinueEntry): View {
     val posterWidth = dp(if (isTv) 34 else 56)
     val posterHeight = dp(if (isTv) 51 else 84)
     row.addView(
-        posterTile(entry.posterUrl, entry.title),
+        posterTile(entry.posterUrl, entry.title, subjectId = entry.subjectId, isSeries = entry.isSeries),
         LinearLayout.LayoutParams(posterWidth, posterHeight),
     )
     val texts = column()
     texts.addView(TextView(this).apply {
         text = entry.title
-        textSize = if (isTv) 17f else 16f
+        textSize = if (isTv) 15f else 14f
         setTypeface(null, Typeface.BOLD)
         setTextColor(textColor)
-        maxLines = 2
+        maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
     })
     texts.addView(TextView(this).apply {
@@ -712,7 +712,8 @@ internal fun MainActivity.continueRow(entry: MovieStore.ContinueEntry): View {
 /** 2:3 poster tile with a letter tile behind it while the image loads.
  * background: off-screen tiles (rows/rails below the fold) load on the
  * prefetch pool so they never queue behind the visible posters. */
-internal fun MainActivity.posterTile(posterUrl: String, title: String, backgroundLoad: Boolean = false): View {
+internal fun MainActivity.posterTile(posterUrl: String, title: String, backgroundLoad: Boolean = false,
+    subjectId: String = "", isSeries: Boolean = false, year: String = ""): View {
     val tileView = FrameLayout(this)
     val initial = TextView(this).apply {
         text = title.take(1).uppercase()
@@ -723,12 +724,10 @@ internal fun MainActivity.posterTile(posterUrl: String, title: String, backgroun
         background = shape(glassHi, glassHi)
     }
     tileView.addView(initial, FrameLayout.LayoutParams(-1, -1))
-    if (posterUrl.isNotEmpty()) {
-        val posterView = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-        }
-        tileView.addView(posterView, FrameLayout.LayoutParams(-1, -1))
-        LogoLoader.load(this, posterUrl, posterView, background = backgroundLoad)
+    val poster = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+    tileView.addView(poster, FrameLayout.LayoutParams(-1, -1))
+    LogoLoader.load(this, posterUrl, poster, 320, backgroundLoad) {
+        if (!isDestroyed && subjectId.isNotEmpty()) recoverPoster(poster, posterUrl, subjectId, title, isSeries, year)
     }
     return tileView
 }
@@ -790,16 +789,16 @@ internal fun MainActivity.movieRow(movie: MovieBox.Movie, backgroundLoad: Boolea
     val posterWidth = dp(if (isTv) 34 else 56)
     val posterHeight = dp(if (isTv) 51 else 84)
     row.addView(
-        posterTile(movie.posterUrl, movie.title, backgroundLoad),
+        posterTile(movie.posterUrl, movie.title, backgroundLoad, movie.subjectId, movie.isSeries, movie.year),
         LinearLayout.LayoutParams(posterWidth, posterHeight),
     )
     val texts = column()
     texts.addView(TextView(this).apply {
         text = movie.title
-        textSize = if (isTv) 17f else 16f
+        textSize = if (isTv) 15f else 14f
         setTypeface(null, Typeface.BOLD)
         setTextColor(textColor)
-        maxLines = 2
+        maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
     })
     if (movie.year.isNotEmpty() || isTv && movieResultsAreSearch) {

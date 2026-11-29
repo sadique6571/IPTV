@@ -125,6 +125,25 @@ internal fun MainActivity.focusBrowse(preferChannel: Channel? = selected) {
 }
 
 
+/** An explicit return from playback reveals the playing channel, even past the first batch. */
+internal fun MainActivity.returnToChannelList() {
+    browseHidden = false
+    updateMiniPlayerLayout()
+    if (!isTv) { focusBrowse(); return }
+    browseLevel = BrowseLevel.CHANNELS
+    val channel = selected
+    if (channel != null && currentMatches.none { it.key == channel.key }) {
+        query = ""
+        filter = when {
+            verifiedChannels.any { it.key == channel.key } -> "All"
+            imported.any { it.key == channel.key } -> "M3U"
+            else -> "Recent"
+        }
+        populate()
+    }
+    focusPlayingRowOrFirst(channel)
+}
+
 /** The browse pane (categories/channels) hides while a movie plays
  * on a side-by-side screen, so the video gets the space; channels
  * keep it (you surf during those). Fullscreen owns visibility while
@@ -215,7 +234,10 @@ internal fun MainActivity.channelTier(channel: Channel): Int {
 internal fun MainActivity.populate(preserveScroll: Boolean = false) {
     val savedScrollY = if (preserveScroll) listScroll.scrollY else 0
     val previousRowCount = list.childCount
-    val focusedIndex = if (preserveScroll) currentFocus?.let(list::indexOfChild) ?: -1 else -1
+    val focused = currentFocus
+    val focusedHeart = focused?.tag == "favorite"
+    val focusedRow = if (focusedHeart) focused.parent as? View else focused
+    val focusedIndex = if (preserveScroll) list.indexOfChild(focusedRow) else -1
     val focusedKey = if (focusedIndex >= 0) list.getChildAt(focusedIndex).tag else null
     highlightedRow = null
     list.removeAllViews()
@@ -319,11 +341,12 @@ internal fun MainActivity.populate(preserveScroll: Boolean = false) {
         }
     }
     if (focusedIndex >= 0 && listScroll.isShown) {
-        val channel = matches.firstOrNull { it.key == focusedKey }
-            ?: matches.getOrNull(focusedIndex.coerceAtMost(matches.lastIndex))
+        val channel = currentMatches.firstOrNull { it.key == focusedKey }
+            ?: currentMatches.getOrNull(focusedIndex.coerceAtMost(currentMatches.lastIndex))
         if (channel == null || !focusChannel(channel, center = true)) focusPlayingRowOrFirst()
+        else if (focusedHeart) list.findViewWithTag<View>(channel.key)?.findViewWithTag<View>("favorite")?.requestFocus()
     } else {
-        listScroll.post { listScroll.scrollTo(0, savedScrollY) }
+        listScroll.post { if (!list.hasFocus()) listScroll.scrollTo(0, savedScrollY) }
     }
     markPlayingRow()
 }
@@ -441,10 +464,7 @@ internal fun MainActivity.channelRow(channel: Channel): View {
     }
     row.addView(eq)
 
-    // Favorite heart — touch only (not D-pad focusable, so remote
-    // navigation keeps one stop per row). Tapping toggles this
-    // channel's favorite; the on-screen corner button does the same
-    // for the playing channel.
+    // One horizontal step from the channel row toggles its favorite.
     val isFav = store.isFavorite(channel)
     val heart = Button(this).apply {
         tag = "favorite"
@@ -453,11 +473,12 @@ internal fun MainActivity.channelRow(channel: Channel): View {
         textSize = 19f
         setTextColor(if (isFav) magenta else Color.WHITE)
         gravity = Gravity.CENTER
-        isFocusable = false
+        id = View.generateViewId()
+        isFocusable = isTv
         minimumWidth = 0
         minimumHeight = 0
         setPadding(0, 0, 0, 0)
-        background = shape(0x9904081a.toInt(), 0x1affffff.toInt(), componentRadiusDp, 1)
+        background = rowChipBackground()
         setOnClickListener { toggleFavoriteFor(channel) }
     }
     val heartSize = dp(if (isTv) 36 else 48)
@@ -513,22 +534,6 @@ private fun MainActivity.centerFocusedChannelRow(row: View) {
     val target = (row.top - (height - row.height) / 2).coerceIn(0, maxOf(0, list.height - height))
     listScroll.scrollTo(0, target)
 }
-
-/** Keeps TV up/down in the list and creates the next batch before focus reaches its end. */
-internal fun MainActivity.moveChannelRowFocus(direction: Int): Boolean {
-    val index = currentFocus?.let(list::indexOfChild) ?: return false
-    if (index !in currentMatches.indices) return false
-    val next = index + direction
-    if (next < 0) {
-        val clear = searchClearRow.getChildAt(1)
-        if (!clear.isShown || !clear.requestFocus()) channelSearchInput.requestFocus()
-    } else if (next in currentMatches.indices) {
-        if (next >= list.childCount) appendChannelRows(next + 12)
-        list.getChildAt(next)?.requestFocus()
-    }
-    return true
-}
-
 
 internal fun MainActivity.updateFavoriteButton() {
     val channel = selected

@@ -6,13 +6,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.content.res.ColorStateList
 
-/**
- * Movies Home tab: Continue Watching + Favorites. The hero banner,
- * Top 10, Trending Now, Top Picks and New Release rails were removed
- * (the user watches via search) — only personal sections remain.
- * The feed is loaded by the feed-backed tabs (MoviesTabs.kt), not
- * from Home.
- */
+/** Personal viewing history followed by the provider catalog and saved favorites. */
 internal fun MainActivity.renderMoviesHome() {
     movieResults.removeAllViews()
     val continuing = movieStore.continueWatching()
@@ -28,7 +22,7 @@ internal fun MainActivity.renderMoviesHome() {
         val cards = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val posters = mutableListOf<View>()
         for (entry in continuing) {
-            val cardWidth = dp(if (isTv) 92 else 102)
+            val cardWidth = dp(if (isTv) 118 else 116)
             val card = column().apply {
                 id = View.generateViewId()
                 tag = "continue:${entry.subjectId}"
@@ -50,9 +44,9 @@ internal fun MainActivity.renderMoviesHome() {
                         }.show()
                     true
                 }
-                addView(posterTile(entry.posterUrl, entry.title), LinearLayout.LayoutParams(cardWidth, cardWidth * 3 / 2))
-                addView(label(entry.title, 14, textColor).apply {
-                    maxLines = 2
+                addView(posterTile(entry.posterUrl, entry.title, subjectId = entry.subjectId, isSeries = entry.isSeries), LinearLayout.LayoutParams(cardWidth, dp(if (isTv) 138 else 153)))
+                addView(label(entry.title, 12, textColor).apply {
+                    maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 }, LinearLayout.LayoutParams(cardWidth, -2))
                 addView(ProgressBar(this@renderMoviesHome, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -74,7 +68,7 @@ internal fun MainActivity.renderMoviesHome() {
                 val episodes = button("Episodes") {
                     rememberMovieBrowsePosition(findViewWithTag<View>("episodes:${entry.subjectId}"))
                     openMovieDetails(MovieBox.Movie(subjectId = entry.subjectId, title = entry.title,
-                        posterUrl = entry.posterUrl, isSeries = true))
+                        posterUrl = entry.posterUrl, isSeries = true), enterEpisodes = true)
                 }.apply {
                     id = View.generateViewId()
                     tag = "episodes:${entry.subjectId}"

@@ -94,13 +94,20 @@ internal class MovieStore(context: Context) {
 
     @Synchronized
     fun isFavorite(movie: MovieBox.Movie): Boolean =
-        movie.subjectId.isNotEmpty() && favorites.any { it.subjectId == movie.subjectId }
+        movie.subjectId.isNotEmpty() && favorites.any { sameFavorite(it, movie) }
+
+    private fun sameFavorite(a: MovieBox.Movie, b: MovieBox.Movie): Boolean {
+        if (a.subjectId == b.subjectId) return true
+        if (ProviderCatalog.watchPage(a.subjectId) == null && ProviderCatalog.watchPage(b.subjectId) == null) return false
+        return a.isSeries == b.isSeries && a.year.isNotBlank() && a.year == b.year &&
+            MovieTitleSearch(a.title).relevance(b.title) == 5
+    }
 
     /** Returns true when the movie is a favorite after the toggle. */
     @Synchronized
     fun toggleFavorite(movie: MovieBox.Movie): Boolean {
         if (movie.subjectId.isEmpty()) return false
-        val existing = favorites.indexOfFirst { it.subjectId == movie.subjectId }
+        val existing = favorites.indexOfFirst { sameFavorite(it, movie) }
         val nowFavorite = if (existing >= 0) {
             favorites.removeAt(existing)
             false

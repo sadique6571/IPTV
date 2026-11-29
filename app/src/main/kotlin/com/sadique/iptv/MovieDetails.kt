@@ -220,7 +220,9 @@ private fun MainActivity.setMovieDetailsAction(
 }
 
 
-internal fun MainActivity.openMovieDetails(movie: MovieBox.Movie) {
+internal fun MainActivity.openMovieDetails(movie: MovieBox.Movie, enterEpisodes: Boolean = false) {
+    initialDetailsFocusPending = isTv
+    initialEpisodeFocus = enterEpisodes
     movieResumeRequest++
     movieStreamsRequest++
     movieSeasonsRequest++
@@ -238,7 +240,7 @@ internal fun MainActivity.openMovieDetails(movie: MovieBox.Movie) {
     renderMovieSynopsis("")
     movieResumeButton.visibility = View.GONE
     movieDetailsPoster.removeAllViews()
-    movieDetailsPoster.addView(posterTile(movie.posterUrl, movie.title))
+    movieDetailsPoster.addView(posterTile(movie.posterUrl, movie.title, subjectId = movie.subjectId, isSeries = movie.isSeries, year = movie.year))
     movieDetailsPoster.visibility = View.VISIBLE
     movieSeasonRow.removeAllViews()
     movieEpisodeColumn.removeAllViews()
@@ -255,14 +257,39 @@ internal fun MainActivity.openMovieDetails(movie: MovieBox.Movie) {
     showMoviesDetails()
     imports.execute {
         try {
-            val details = movieBox.details(movie.subjectId)
+            val page = ProviderCatalog.watchPage(movie.subjectId)
+            val source = if (page == null) movie else {
+                val matcher = MovieTitleSearch(movie.title)
+                val match = movieBox.search(movie.title, emptyList()).firstOrNull {
+                    it.isSeries == movie.isSeries && it.year == movie.year && matcher.relevance(it.title) == 5
+                }
+                if (match == null) throw IOException("No matching catalog title")
+                match
+            }
+            val metadata = movieBox.details(source.subjectId)
+            val details = if (metadata.movie.posterUrl.isBlank() && movie.posterUrl.isNotBlank())
+                metadata.copy(movie = metadata.movie.copy(posterUrl = movie.posterUrl)) else metadata
             runOnUiThread {
                 if (isDestroyed || request != movieDetailsRequest) return@runOnUiThread
                 if (details.movie.isSeries) showSeriesDetails(details) else showMovieDetails(details)
             }
-        } catch (_: IOException) {
+        } catch (failure: IOException) {
             runOnUiThread {
                 if (isDestroyed || request != movieDetailsRequest) return@runOnUiThread
+                if (failure is MovieBox.BlockedException) {
+                    setMovieDetailsAction(failure.message.orEmpty())
+                    return@runOnUiThread
+                }
+                val page = ProviderCatalog.watchPage(movie.subjectId)
+                if (page != null) {
+                    setMovieDetailsAction("Is title ke streaming options dekhein.") {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(page)))
+                        } catch (_: ActivityNotFoundException) { toast("Browser dastiyab nahi hai.") }
+                    }
+                    moviePlayButton.text = "Where to watch"
+                    return@runOnUiThread
+                }
                 setMovieDetailsAction("Details load nahi ho sake. Dobara koshish karein.") {
                     openMovieDetails(movie)
                 }
@@ -307,7 +334,8 @@ internal fun MainActivity.showSeriesDetails(details: MovieBox.Details) {
     metaParts += "Series"
     movieDetailsMeta.text = metaParts.joinToString(" · ")
     renderMovieDetailsExtra(details)
-    val saved = movieStore.continueWatching().firstOrNull { it.subjectId == selectedDubId }
+    val subjectIds = details.audioDubs().map { it.subjectId }.toSet()
+    val saved = movieStore.continueWatching().firstOrNull { it.subjectId in subjectIds }
     loadSeriesSeasons(preferredSeason = saved?.season ?: 0)
 }
 
@@ -350,7 +378,10 @@ internal fun MainActivity.refreshMovieResume(details: MovieBox.Details) {
         val action = if (entry.positionMs == 0L) "Play" else "Resume"
         movieResumeButton.text = listOf(action, entry.episodeLabel).filter { it.isNotEmpty() }.joinToString(" ")
         movieResumeButton.setOnClickListener { resumeMovie(entry) }
-        if (!isTv && movieFavButton.hasFocus()) movieResumeButton.requestFocus()
+        if ((!isTv || initialDetailsFocusPending && !initialEpisodeFocus) && movieFavButton.hasFocus()) {
+            movieResumeButton.requestFocus()
+            initialDetailsFocusPending = false
+        }
     }
     linkMovieDetailsActions()
 }
@@ -491,9 +522,12 @@ internal fun MainActivity.showSeasonEpisodes(seasonNumber: Int, activeEpisode: I
     val watched = if (isTv) {
         currentMovieDetails?.audioDubs().orEmpty().flatMap { movieStore.watchedEpisodes(it.subjectId, seasonNumber) }.toSet()
     } else emptySet()
+    val ids = currentMovieDetails?.audioDubs().orEmpty().map { it.subjectId }.toSet()
+    val saved = movieStore.continueWatching().firstOrNull { it.subjectId in ids && it.season == seasonNumber }
     val available = movieEpisodeColumn.width.takeIf { it > 0 }
         ?: (resources.displayMetrics.widthPixels - dp(96))
-    val tvColumns = (available / dp(154)).coerceIn(1, 5)
+    val tvSlot = dp(100)
+    val tvColumns = (available / tvSlot).coerceAtLeast(1)
     fun buildGrid(perRow: Int) {
         movieEpisodeColumn.removeAllViews()
         val bands = mutableListOf<List<View>>()
@@ -501,7 +535,11 @@ internal fun MainActivity.showSeasonEpisodes(seasonNumber: Int, activeEpisode: I
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val buttons = chunk.map { ep ->
                 val item = seriesEpisodeRow(seasonNumber, ep, ep.number.toString() in watched)
-                val width = if (isTv) available / perRow - dp(6) else -2
+                if (isTv && ep.number == saved?.episode) {
+                    item.text = "E${ep.number} · ${(saved.progress * 100).toInt()}%"
+                    item.contentDescription = "Episode ${ep.number}, ${(saved.progress * 100).toInt()} percent watched"
+                }
+                val width = if (isTv) minOf(tvSlot, available) - dp(6) else -2
                 row.addView(item, LinearLayout.LayoutParams(width, if (isTv) dp(36) else -2).apply {
                     marginEnd = dp(if (isTv) 6 else 8)
                 })
@@ -524,6 +562,11 @@ internal fun MainActivity.showSeasonEpisodes(seasonNumber: Int, activeEpisode: I
     }
     val perRow = if (isTv) tvColumns else 5
     buildGrid(perRow)
+    if (isTv && initialEpisodeFocus && initialDetailsFocusPending && moviesDetailsPane.isShown) {
+        val target = saved?.episode ?: season.episodes.firstOrNull()?.number
+        target?.let { movieEpisodeColumn.findViewWithTag<View>(it)?.requestFocus() }
+        initialDetailsFocusPending = false
+    }
     if (!isTv) {
         // Auto-fit (mobile): measure the REAL rendered button width
         // once laid out. The button's minimumWidth (56dp) is only a
@@ -560,7 +603,7 @@ internal fun MainActivity.showSeasonEpisodes(seasonNumber: Int, activeEpisode: I
 /** One episode button: a small number button in the grid (selected
  * state shows the picked episode). Tapping it loads that episode's
  * streams; the episode title shows in the status line instead. */
-internal fun MainActivity.seriesEpisodeRow(seasonNumber: Int, ep: MovieBox.EpisodeRef, watched: Boolean): View {
+internal fun MainActivity.seriesEpisodeRow(seasonNumber: Int, ep: MovieBox.EpisodeRef, watched: Boolean): Button {
     val title = if (isTv) {
         val name = ep.title.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
         val marker = if (watched) "✓  " else ""
@@ -578,7 +621,7 @@ internal fun MainActivity.seriesEpisodeRow(seasonNumber: Int, ep: MovieBox.Episo
     }.apply {
         if (isTv) {
             compactMovieButton(this)
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             textSize = 14f
@@ -910,13 +953,12 @@ internal var MainActivity.subtitleBackground: Boolean
  * (Netflix/YouTube style): a compact neutral-black glass box just
  * big enough for its rows, never a half/full-screen sheet. Tap a row
  * to apply live and move the checkmark; the popup stays open until
- * Back (or an outside tap) dismisses it. The CC popup also carries
+ * the same button, Back or an outside tap dismisses it. The CC popup also carries
  * a live subtitle preview. Identical on TV and phone. */
-internal class PlayerPopupMenu(private val activity: MainActivity, private val anchor: View) {
+internal class PlayerPopupMenu(private val activity: MainActivity, val anchor: View) {
     private val checks = mutableListOf<Pair<TextView, () -> Boolean>>()
     private val refreshExtras = mutableListOf<() -> Unit>()
-    private var firstRow: View? = null
-    private var popup: PopupWindow? = null
+    private var surface: ScrollView? = null
     private val box = activity.column().apply {
         setBackgroundResource(R.drawable.dialog_surface)
         setPadding(activity.dp(6), activity.dp(6), activity.dp(6), activity.dp(6))
@@ -952,7 +994,6 @@ internal class PlayerPopupMenu(private val activity: MainActivity, private val a
             addView(activity.label(text, 15, Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f))
             addView(check, LinearLayout.LayoutParams(-2, -2))
             setOnClickListener { onTap(); refresh() }
-            if (firstRow == null) firstRow = this
         }
         box.addView(row, LinearLayout.LayoutParams(-1, -2))
     }
@@ -979,7 +1020,6 @@ internal class PlayerPopupMenu(private val activity: MainActivity, private val a
             valueView = activity.label(value(), 15, muted2)
             addView(valueView, LinearLayout.LayoutParams(-2, -2))
             setOnClickListener { onTap(); refresh() }
-            if (firstRow == null) firstRow = this
         }
         refreshExtras += { valueView.text = value() }
         box.addView(row, LinearLayout.LayoutParams(-1, -2))
@@ -997,41 +1037,75 @@ internal class PlayerPopupMenu(private val activity: MainActivity, private val a
         onRefresh?.invoke()
     }
 
-    fun dismiss() {
-        popup?.dismiss()
-        popup = null
+    fun dismiss(restoreFocus: Boolean = true) {
+        if (activity.playerMenu !== this) return
+        activity.playerMenu = null
+        surface?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        surface = null
+        if (restoreFocus && activity.isTv && anchor.isShown) anchor.requestFocus()
+        activity.scheduleHideControls()
+    }
+
+    fun handleKey(event: KeyEvent): Boolean {
+        val key = event.keyCode
+        if (key == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP) dismiss()
+            return true
+        }
+        val focused = activity.currentFocus
+        if (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                val rows = (0 until box.childCount).map(box::getChildAt).filter { it.isFocusable }
+                val index = rows.indexOf(focused)
+                val next = if (index < 0) rows.firstOrNull() else rows.getOrNull(index +
+                    if (key == KeyEvent.KEYCODE_DPAD_UP) -1 else 1)
+                (next ?: anchor).requestFocus()
+            }
+            return true
+        }
+        if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            if (surface?.hasFocus() == true) { anchor.requestFocus(); return true }
+            if (event.action == KeyEvent.ACTION_DOWN) dismiss()
+        }
+        return false
+    }
+
+    fun containsTouch(event: android.view.MotionEvent): Boolean {
+        val rect = android.graphics.Rect()
+        return listOfNotNull(surface, anchor).any {
+            it.getGlobalVisibleRect(rect) && rect.contains(event.rawX.toInt(), event.rawY.toInt())
+        }
     }
 
     fun show() {
-        refresh()
-        val window = PopupWindow(
-            box,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            true,
-        ).apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            isOutsideTouchable = true
-            setOnDismissListener {
-                anchor.requestFocus()
-                activity.scheduleHideControls()
-            }
+        activity.playerMenu?.let { old ->
+            old.dismiss()
+            if (old.anchor === anchor) return
         }
-        popup = window
-        // Measure first so the box can sit above the anchor, centred
-        // on it and clamped to the screen edges.
+        refresh()
+        val host = activity.findViewById<FrameLayout>(android.R.id.content)
+        val gap = activity.dp(6)
         box.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-        val w = box.measuredWidth
-        val h = box.measuredHeight
+        val width = box.measuredWidth.coerceAtMost((host.width - gap * 2).coerceAtLeast(1))
+        val origin = IntArray(2)
         val loc = IntArray(2)
+        host.getLocationOnScreen(origin)
         anchor.getLocationOnScreen(loc)
-        val metrics = activity.resources.displayMetrics
-        val x = (loc[0] + anchor.width / 2 - w / 2)
-            .coerceIn(0, (metrics.widthPixels - w).coerceAtLeast(0))
-        val y = (loc[1] - h - activity.dp(8)).coerceAtLeast(0)
+        val above = (loc[1] - origin[1] - gap).coerceAtLeast(1)
+        val height = box.measuredHeight.coerceAtMost(above)
+        val scroll = ScrollView(activity).apply {
+            isFocusable = false
+            elevation = activity.dp(12).toFloat()
+            addView(box)
+        }
+        host.addView(scroll, FrameLayout.LayoutParams(width, height, Gravity.TOP or Gravity.LEFT).apply {
+            leftMargin = (loc[0] - origin[0] + (anchor.width - width) / 2).coerceIn(0, (host.width - width).coerceAtLeast(0))
+            topMargin = above - height
+        })
+        surface = scroll
+        activity.playerMenu = this
         activity.mainHandler.removeCallbacks(activity.hideControlsRunnable)
-        window.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y)
-        if (activity.isTv) firstRow?.post { firstRow?.requestFocus() }
+        if (activity.isTv) anchor.requestFocus()
     }
 }
 
