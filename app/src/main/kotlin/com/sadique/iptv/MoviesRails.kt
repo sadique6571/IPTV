@@ -59,8 +59,8 @@ internal fun MainActivity.buildMoviesRail(title: String, movies: List<MovieBox.M
 /** Poster card: 2:3 poster + title + year (and a HINDI note for
  * Hindi-dubbed titles). Tapping opens the details pane. */
 internal fun MainActivity.posterCard(movie: MovieBox.Movie, backgroundLoad: Boolean = false): View {
-    val cardWidth = dp(if (isTv) 98 else 120)
-    val posterHeight = cardWidth * 3 / 2
+    val cardWidth = dp(if (isTv) 122 else 128)
+    val posterHeight = dp(if (isTv) 147 else 180)
     val card = column().apply {
         contentDescription = listOf(movie.title, movie.year).filter { it.isNotBlank() }.joinToString(", ")
         id = View.generateViewId()
@@ -76,15 +76,15 @@ internal fun MainActivity.posterCard(movie: MovieBox.Movie, backgroundLoad: Bool
         }
     }
     card.addView(
-        posterTile(movie.posterUrl, movie.title, backgroundLoad),
+        posterTile(movie.posterUrl, movie.title, backgroundLoad, movie.subjectId, movie.isSeries, movie.year),
         LinearLayout.LayoutParams(cardWidth, posterHeight),
     )
     card.addView(TextView(this).apply {
         text = movie.title
-        textSize = if (isTv) 14f else 13f
+        textSize = 12f
         setTypeface(null, Typeface.BOLD)
         setTextColor(textColor)
-        maxLines = 2
+        maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
     }, LinearLayout.LayoutParams(cardWidth, -2).apply { topMargin = dp(6) })
     val yearText = movie.year + if (movie.isHindi) " · HINDI" else ""

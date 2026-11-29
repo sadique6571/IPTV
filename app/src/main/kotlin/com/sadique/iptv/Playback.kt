@@ -65,6 +65,7 @@ import java.util.concurrent.Executors
 
 
 internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true) {
+    playerMenu?.dismiss(false)
     movieResumeRequest++
     // A second OK expands a channel only while its player exists.
     if (channel.key == selected?.key &&
@@ -151,6 +152,7 @@ internal fun MainActivity.canAutoHidePlayerControls(): Boolean =
     fullScreen && selected?.web != true
 
 internal fun MainActivity.applyControlVisibility() {
+    val oldFocus = overlayBar.findFocus()
     val movie = playingMovie != null
     val channel = selected != null && !movie
     val live = channel && selected?.web == false
@@ -221,6 +223,10 @@ internal fun MainActivity.applyControlVisibility() {
     }
     if (!visible) overlayBar.visibility = View.GONE
     syncRowFocusTargets()
+    playerMenu?.takeUnless { it.anchor.isShown }?.dismiss(false)
+    if (isTv && visible && oldFocus != null && !oldFocus.isShown && overlayBar.isShown) {
+        rootView.findViewById<View>(firstOverlayControlId())?.requestFocus()
+    }
 }
 
 internal fun MainActivity.togglePlayerPlayback() {
@@ -244,14 +250,14 @@ internal fun MainActivity.showPlayerControls() {
 }
 
 internal fun MainActivity.hidePlayerControls() {
-    if (!canAutoHidePlayerControls() || scrubbing || playerController?.isPlaying() != true) return
+    if (playerMenu != null || !canAutoHidePlayerControls() || scrubbing || playerController?.isPlaying() != true) return
     controlsVisible = false
     applyControlVisibility()
 }
 
 internal fun MainActivity.scheduleHideControls() {
     mainHandler.removeCallbacks(hideControlsRunnable)
-    if (!canAutoHidePlayerControls() || !controlsVisible) return
+    if (!canAutoHidePlayerControls() || !controlsVisible || playerMenu != null) return
     mainHandler.postDelayed(hideControlsRunnable, CONTROLS_HIDE_DELAY_MS)
 }
 

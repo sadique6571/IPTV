@@ -1,0 +1,26 @@
+query ProviderCatalog {
+  netflixPicksMovie: popularTitles(country: PK, first: 12, sortBy: POPULAR, filter: {packages: ["nfx"], objectTypes: [MOVIE]}) { ...Titles }
+  netflixPicksShow: popularTitles(country: PK, first: 12, sortBy: POPULAR, filter: {packages: ["nfx"], objectTypes: [SHOW]}) { ...Titles }
+  netflixNewMovie: popularTitles(country: PK, first: 18, sortBy: RELEASE_YEAR, filter: {packages: ["nfx"], objectTypes: [MOVIE]}) { ...Titles }
+  netflixNewShow: popularTitles(country: PK, first: 18, sortBy: RELEASE_YEAR, filter: {packages: ["nfx"], objectTypes: [SHOW]}) { ...Titles }
+  primePicksMovie: popularTitles(country: PK, first: 12, sortBy: POPULAR, filter: {packages: ["prv"], objectTypes: [MOVIE]}) { ...Titles }
+  primePicksShow: popularTitles(country: PK, first: 12, sortBy: POPULAR, filter: {packages: ["prv"], objectTypes: [SHOW]}) { ...Titles }
+  primeNewMovie: popularTitles(country: PK, first: 18, sortBy: RELEASE_YEAR, filter: {packages: ["prv"], objectTypes: [MOVIE]}) { ...Titles }
+  primeNewShow: popularTitles(country: PK, first: 18, sortBy: RELEASE_YEAR, filter: {packages: ["prv"], objectTypes: [SHOW]}) { ...Titles }
+  netflixRegionalMovie: popularTitles(country: PK, first: 8, sortBy: POPULAR, filter: {packages: ["nfx"], productionCountries: ["IN", "PK"], objectTypes: [MOVIE]}) { ...Titles }
+  netflixRegionalShow: popularTitles(country: PK, first: 8, sortBy: POPULAR, filter: {packages: ["nfx"], productionCountries: ["IN", "PK"], objectTypes: [SHOW]}) { ...Titles }
+  primeRegionalMovie: popularTitles(country: PK, first: 8, sortBy: POPULAR, filter: {packages: ["prv"], productionCountries: ["IN", "PK"], objectTypes: [MOVIE]}) { ...Titles }
+  primeRegionalShow: popularTitles(country: PK, first: 8, sortBy: POPULAR, filter: {packages: ["prv"], productionCountries: ["IN", "PK"], objectTypes: [SHOW]}) { ...Titles }
+}
+fragment Titles on PopularTitlesConnection {
+  edges {
+    node {
+      objectType
+      ... on MovieOrShow {
+        content(country: PK, language: en) {
+          title originalReleaseYear originalReleaseDate posterUrl fullPath genres { shortName }
+        }
+      }
+    }
+  }
+}

@@ -108,6 +108,8 @@ class MainActivity : Activity() {
     internal lateinit var channelLibrary: LinearLayout
     internal var browseHidden = false
     internal lateinit var rootView: LinearLayout
+    internal lateinit var headerMore: ImageButton
+    internal lateinit var headerClose: ImageButton
     internal lateinit var headerView: LinearLayout
     // "Back to TV" in the status bar (v2.0.23): the way back from the
     // Movies section — visible only while movies are open.
@@ -170,6 +172,7 @@ class MainActivity : Activity() {
     internal var controlsVisible = true
     internal val hideControlsRunnable = Runnable { hidePlayerControls() }
     internal val seekIndicatorHideRunnable = Runnable { seekIndicator.visibility = View.GONE }
+    internal var playerMenu: PlayerPopupMenu? = null
     internal lateinit var playPauseButton: ImageButton
     internal lateinit var fullscreenButton: ImageButton
     // Demo player UI (v2.0.11): top title bar, -10s/+10s seek buttons,
@@ -352,6 +355,8 @@ class MainActivity : Activity() {
     // from playback returns to it; false after the reset in
     // openMovieDetails and for Continue Watching resumes, which never
     // render the pane.
+    internal var initialDetailsFocusPending = false
+    internal var initialEpisodeFocus = false
     internal var movieDetailsRendered = false
     internal var currentMovieStreams: List<MovieBox.MovieStream> = emptyList()
     internal var currentPlayTitle = ""
@@ -373,11 +378,15 @@ class MainActivity : Activity() {
     internal var playingSeriesSeasons: List<MovieBox.Season> = emptyList()
     // Movies home feed (v2.0.27): New / Recommended / Series sections,
     // loaded once per app run in the background.
+    internal val providerCatalog by lazy { ProviderCatalog(applicationContext) }
+    internal val posterWorker = Executors.newSingleThreadExecutor()
+    internal val posterMisses = HashSet<String>() // accessed only on posterWorker
+    internal val posterMetadata by lazy { MovieBox(applicationContext) }
+    internal val catalogWorker = Executors.newSingleThreadExecutor()
     internal var movieFeedNew = emptyList<MovieBox.Movie>()
     internal var movieFeedRecommended = emptyList<MovieBox.Movie>()
-    internal var movieFeedSeries = emptyList<MovieBox.Movie>()
-    internal var movieFeedTrending = emptyList<MovieBox.Movie>()
-    internal var movieFeedPicks = emptyList<MovieBox.Movie>()
+    internal val browseFeeds = mutableMapOf<MoviesTab, List<MovieBox.Movie>>()
+    internal val browseFeedRequests = mutableSetOf<MoviesTab>()
     internal var movieFeedLoaded = false
     internal var movieFeedLoading = false
     internal var movieFeedRequest = 0
@@ -512,9 +521,7 @@ class MainActivity : Activity() {
         backToTvButton = topPillButton(R.drawable.ic_tv, "Live TV") {
             if (moviesOpen) closeMovies(stopMovie = true)
             else {
-                browseHidden = false
-                updateMiniPlayerLayout()
-                focusBrowse()
+                returnToChannelList()
             }
         }.apply { id = View.generateViewId() }
         moviesHeaderButton = topPillButton(R.drawable.ic_movie, "Movies & Series") {
@@ -560,6 +567,8 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
         }
         headerBar.addView(ImageButton(this).apply {
+            headerMore = this
+            id = View.generateViewId()
             setImageResource(R.drawable.ic_more)
             imageTintList = ColorStateList.valueOf(textColor)
             background = overlayButtonBackground()
@@ -567,6 +576,8 @@ class MainActivity : Activity() {
             setOnClickListener { showHeaderMenu(this) }
         }, LinearLayout.LayoutParams(dp(44), dp(48)).apply { marginStart = dp(4) })
         headerBar.addView(ImageButton(this).apply {
+            headerClose = this
+            id = View.generateViewId()
             setImageResource(R.drawable.ic_close)
             imageTintList = ColorStateList.valueOf(textColor)
             background = overlayButtonBackground()
@@ -591,16 +602,8 @@ class MainActivity : Activity() {
         channelSearchRow.addView(channelSearchInput, LinearLayout.LayoutParams(0, -2, 1f))
         val filters = listOf("All", "Favs", "General", "Islamic", "Kids", "News", "Sports", "Recent", "M3U")
         if (isTv) {
-            val names = filters.map { if (it == "Favs") "Favorites" else it }.toTypedArray()
             categoryButton = button("All ▾") {
-                AlertDialog.Builder(this).setTitle("Channel category")
-                    .setSingleChoiceItems(names, filters.indexOf(filter)) { dialog, index ->
-                        filter = filters[index]
-                        query = ""
-                        dialog.dismiss()
-                        populate()
-                        setBrowseLevel(BrowseLevel.CHANNELS)
-                    }.show()
+                showChannelCategories(channelSearchRow, filters)
             }.apply {
                 minWidth = 0
                 setPadding(dp(8), 0, dp(8), 0)
@@ -669,6 +672,7 @@ class MainActivity : Activity() {
         })
         list = column()
         listScroll = ScrollView(this).apply {
+            movieScroller(this)
             addView(list)
             setOnScrollChangeListener { _, _, y, _, oldY ->
                 if (y > oldY && list.height - y < height * 2) {
@@ -825,7 +829,7 @@ class MainActivity : Activity() {
         centerPlayButton = ImageButton(this).apply {
             setImageResource(R.drawable.ic_play)
             imageTintList = ColorStateList.valueOf(Color.WHITE)
-            background = shape(0x99000000.toInt(), 0x40ffffff.toInt(), playerButtonRadiusDp, 1)
+            background = playerDisc(0x99000000.toInt(), 0x40ffffff.toInt(), 1)
             contentDescription = "Resume playback"
             isFocusable = false
             visibility = View.GONE
@@ -1135,9 +1139,15 @@ class MainActivity : Activity() {
             setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
             setOnClickListener {
                 if (playingMovie != null) showSubtitlePopup(it) else {
-                    liveCaptions = !liveCaptions
-                    playerController?.setLiveCaptions(liveCaptions)
-                    applyControlVisibility()
+                    val menu = PlayerPopupMenu(this@MainActivity, it)
+                    for (enabled in listOf(true, false)) {
+                        menu.row(if (enabled) "On" else "Off", { liveCaptions == enabled }) {
+                            liveCaptions = enabled
+                            playerController?.setLiveCaptions(enabled)
+                            applyControlVisibility()
+                        }
+                    }
+                    menu.show()
                 }
             }
         }
@@ -1515,6 +1525,7 @@ class MainActivity : Activity() {
 
     internal fun applyFullScreen(enabled: Boolean) {
         if (fullScreen == enabled) return
+        playerMenu?.dismiss(false)
         fullScreen = enabled
         if (!isTv) {
             // Rotation is handled in onConfigurationChanged (no
@@ -1537,6 +1548,8 @@ class MainActivity : Activity() {
             val returnToDetails = currentMovieDetails != null && movieDetailsRendered
             if (isTv) stopCurrentPlayback()
             if (returnToDetails) openMoviesToDetails(lastMovieId) else openMovies()
+        } else if (isTv) {
+            returnToChannelList()
         } else {
             focusBrowse()
         }
@@ -1551,6 +1564,7 @@ class MainActivity : Activity() {
      * stream never reloads. Only the layout is re-applied.
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
+        playerMenu?.dismiss(false)
         super.onConfigurationChanged(newConfig)
         if (isTv) return
         isLandscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -1796,8 +1810,10 @@ class MainActivity : Activity() {
     private fun showHeaderMenu(anchor: View) {
         val actions = buildList<Triple<Int, String, () -> Unit>> {
             if (!isTv || !moviesOpen) add(Triple(R.drawable.ic_list, if (browseHidden) "Show List" else "Hide List") {
-                browseHidden = !browseHidden
-                updateMiniPlayerLayout()
+                if (browseHidden && isTv) returnToChannelList() else {
+                    browseHidden = !browseHidden
+                    updateMiniPlayerLayout()
+                }
             })
             if (isTv && !moviesOpen) add(Triple(R.drawable.ic_list, "Arrange channels") { showChannelOrder() })
             add(Triple(R.drawable.ic_download, "Open M3U") { choosePlaylist() })
@@ -1820,12 +1836,18 @@ class MainActivity : Activity() {
                 popup.dismiss()
                 action()
             }
+            if (isTv) compactMovieButton(row)
             panel.addView(row, LinearLayout.LayoutParams(-1, dp(48)).apply {
                 if (panel.childCount > 0) topMargin = dp(4)
             })
         }
         popup.showAsDropDown(anchor, 0, dp(5), Gravity.END)
-        if (isTv) panel.getChildAt(0)?.requestFocus()
+        if (isTv) {
+            val original = anchor.background
+            anchor.background = ColorDrawable(Color.TRANSPARENT)
+            popup.setOnDismissListener { anchor.background = original }
+            panel.getChildAt(0)?.requestFocus()
+        }
     }
 
     internal fun updateMiniPlayerLayout() {
@@ -1984,10 +2006,13 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        playerMenu?.dismiss(false)
         // Never leak the update download dialog across a rotation/destroy.
         updateDownloadDialog?.dismiss()
         updateDownloadDialog = null
         imports.shutdownNow()
+        posterWorker.shutdownNow()
+        catalogWorker.shutdownNow()
         downloadExecutor.shutdownNow()
         // LogoLoader's pool is shared across activity instances: killing it
         // on a rotation would crash the recreated activity the first time it
@@ -2039,10 +2064,11 @@ class MainActivity : Activity() {
     }
 
     override fun onBackPressed() {
+        playerMenu?.let { it.dismiss(); return }
         if (!fullScreen && browseHidden) {
             browseHidden = false
             updateMiniPlayerLayout()
-            if (moviesOpen) movieSearchInput.requestFocus() else focusBrowse()
+            if (moviesOpen) movieSearchInput.requestFocus() else if (isTv) returnToChannelList() else focusBrowse()
         } else if (moviesOpen) {
             if (moviesDetailsPane.visibility == View.VISIBLE) {
                 showMoviesList()
@@ -2064,6 +2090,8 @@ class MainActivity : Activity() {
             // a channel just exits fullscreen. (applyFullScreen(false)
             // opens the browser for a playing movie — same on phone and TV.)
             applyFullScreen(false)
+        } else if (isTv && selected != null && playerPane.hasFocus()) {
+            returnToChannelList()
         } else if (query.isNotEmpty()) {
             // Back from a search restores the full list (task 2) — the user
             // is never stuck on a filtered (or empty) result.
@@ -2082,8 +2110,18 @@ class MainActivity : Activity() {
     }
 
     /** Handle channel keys before a player control or WebView can consume them. */
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            playerMenu?.takeUnless { it.containsTouch(event) }?.dismiss(false)
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (moveTvMovieFocus(event)) return true
+        playerMenu?.let { return if (it.handleKey(event)) true else super.dispatchKeyEvent(event) }
+        if (moviesOpen && initialDetailsFocusPending && event.action == KeyEvent.ACTION_DOWN &&
+            event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER) initialDetailsFocusPending = false
+        if (moveTvMovieFocus(event) || moveLiveFocus(event)) return true
         val vertical = event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
         val watchingChannel = fullScreen && !moviesOpen && playingMovie == null && selected != null
         if (vertical && watchingChannel) {
@@ -2091,39 +2129,6 @@ class MainActivity : Activity() {
                 stepChannel(if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1)
             }
             return true
-        }
-        // Focus safety net (v2.0.27): if D-pad focus was ever lost
-        // (currentFocus null — e.g. the focused row went away while
-        // the list rebuilt), up/down did nothing at all and
-        // navigation looked dead, with no way back. The first press
-        // now puts focus back where the browse state needs it
-        // (playing row, category, or movie controls). Fullscreen is
-        // excluded — there is legitimately
-        // nothing focusable while a channel plays fullscreen, and the
-        // zap branch below owns those keys.
-        if (event.action == KeyEvent.ACTION_DOWN &&
-            (event.keyCode == KeyEvent.KEYCODE_DPAD_UP ||
-                event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) &&
-            !moviesOpen && !fullScreen &&
-            currentFocus == null
-        ) {
-            if (event.repeatCount == 0) focusBrowse()
-            return true
-        }
-        if (isTv && !fullScreen && libraryPane.isShown &&
-            event.action == KeyEvent.ACTION_DOWN
-        ) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP -> if (!moviesOpen && moveChannelRowFocus(-1)) return true
-                KeyEvent.KEYCODE_DPAD_DOWN -> if (!moviesOpen && moveChannelRowFocus(1)) return true
-                KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    val focused = currentFocus
-                    if (focused === favButton || focused === playPauseButton) {
-                        if (moviesOpen) focusMoviePanel() else focusBrowse()
-                        return true
-                    }
-                }
-            }
         }
         val code = event.keyCode
         if (code == wakeKey) {

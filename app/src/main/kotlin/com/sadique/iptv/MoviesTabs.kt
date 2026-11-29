@@ -89,10 +89,10 @@ internal fun MainActivity.renderCurrentMoviesTab() {
     } else when (moviesTab) {
         MoviesTab.HOME -> renderMoviesHome()
         MoviesTab.MOVIES -> renderMoviesFeedTab(
-            "Movies", movieFeedNew, "Abhi koi nayi movie nahi mili.", true,
+            "Movies", browseFeeds[MoviesTab.MOVIES].orEmpty(), "Abhi koi nayi movie nahi mili.", true,
         )
         MoviesTab.SHOWS -> renderMoviesFeedTab(
-            "TV Shows", movieFeedSeries, "Abhi koi series nahi mili.", true,
+            "TV Shows", browseFeeds[MoviesTab.SHOWS].orEmpty(), "Abhi koi series nahi mili.", true,
         )
         MoviesTab.GENRES -> renderMoviesGenres()
         MoviesTab.MY_LIST -> renderMoviesFeedTab(
@@ -117,9 +117,9 @@ internal fun MainActivity.renderMoviesFeedTab(
     emptyText: String,
     feedBacked: Boolean,
 ) {
-    if (feedBacked && !movieFeedLoaded) loadMovieFeed()
+    if (feedBacked) loadBrowseFeed(moviesTab)
     movieResults.removeAllViews()
-    val loading = feedBacked && !movieFeedLoaded
+    val loading = feedBacked && moviesTab !in browseFeeds
     movieStatus.text = when {
         loading -> "$title load ho rahi hain…"
         movies.isEmpty() -> emptyText

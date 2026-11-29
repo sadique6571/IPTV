@@ -222,8 +222,7 @@ internal class MovieBox(context: Context) {
             is String -> ratingRaw
             else -> ""
         }
-        val poster = subject.optJSONObject("cover")?.optString("url", "")
-            ?: subject.optString("coverUrl", subject.optString("poster", subject.optString("pic", "")))
+        val poster = posterUrl(subject)
         // Web player slug (last segment of detailUrl) — the H5 play
         // endpoint used by the web player requires it in the Referer.
         val detailPath = subject.optString("detailUrl", "")
@@ -431,6 +430,23 @@ internal class MovieBox(context: Context) {
 
     // ---- Parsing ----
 
+    private fun posterUrl(subject: JSONObject): String {
+        fun image(value: Any?): String? {
+            val raw = when (value) {
+                is String -> value
+                is JSONObject -> listOf("url", "thumbnail", "thumbnailUrl", "src").firstNotNullOfOrNull { image(value.opt(it)) }
+                else -> null
+            }?.trim() ?: return null
+            return when {
+                raw.startsWith("https://") || raw.startsWith("http://") -> raw
+                raw.startsWith("//") -> "https:$raw"
+                else -> null
+            }
+        }
+        return listOf("cover", "coverUrl", "poster", "posterUrl", "pic", "thumbnail", "image")
+            .firstNotNullOfOrNull { image(subject.opt(it)) }.orEmpty()
+    }
+
     internal fun parseSearchMovie(s: JSONObject?): Movie? {
         if (s == null) return null
         val id = idString(s, "subjectId", "id").orEmpty()
@@ -448,8 +464,7 @@ internal class MovieBox(context: Context) {
         val year = extractYear(
             s.optString("releaseDate", s.optString("year", s.optString("releaseInfo", ""))),
         )
-        val poster = s.optJSONObject("cover")?.optString("url", "")
-            ?: s.optString("coverUrl", s.optString("poster", s.optString("pic", "")))
+        val poster = posterUrl(s)
         return Movie(
             subjectId = id,
             title = title,
@@ -1075,6 +1090,8 @@ internal class MovieBox(context: Context) {
             0x57.toByte(), 0xae.toByte(), 0x05.toByte(), 0x66.toByte(),
             0xbd.toByte(), 0x8e.toByte(),
         )
+        fun blockedCatalogTitle(title: String) = CAM_TITLE_REGEX.containsMatchIn(title) || ADULT_TITLE_REGEX.containsMatchIn(title)
+
         private val ADULT_GENRES =
             setOf("adult", "erotic", "erotica", "porn", "pornography", "xxx", "hentai")
         private val CAM_TITLE_REGEX = Regex(

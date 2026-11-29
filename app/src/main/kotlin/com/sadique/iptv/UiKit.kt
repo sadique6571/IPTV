@@ -545,10 +545,16 @@ internal fun Context.rowChipBackground() = StateListDrawable().apply {
     addState(intArrayOf(), shape(0xd9343439.toInt(), 0x12ffffff, playerButtonRadiusDp, 1))
 }
 
+internal fun Context.playerDisc(fill: Int, stroke: Int, width: Int) = GradientDrawable().apply {
+    shape = GradientDrawable.OVAL
+    setColor(fill)
+    setStroke(dp(width), stroke)
+}
+
 internal fun Context.playPauseButtonBackground() = StateListDrawable().apply {
-    addState(intArrayOf(android.R.attr.state_focused), shape(Color.WHITE, cyan, playerButtonRadiusDp, 2))
-    addState(intArrayOf(android.R.attr.state_pressed), shape(Color.WHITE, cyan, playerButtonRadiusDp, 1))
-    addState(intArrayOf(), shape(Color.WHITE, Color.TRANSPARENT, playerButtonRadiusDp, 0))
+    addState(intArrayOf(android.R.attr.state_focused), playerDisc(Color.WHITE, cyan, 2))
+    addState(intArrayOf(android.R.attr.state_pressed), playerDisc(Color.WHITE, cyan, 1))
+    addState(intArrayOf(), playerDisc(Color.WHITE, Color.TRANSPARENT, 0))
 }
 
 
