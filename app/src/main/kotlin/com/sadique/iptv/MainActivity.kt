@@ -116,7 +116,7 @@ class MainActivity : Activity() {
     // Update, TV only): hidden while movies are open (v2.0.24) — with
     // "Back to TV" added, the header's children overflow the 960dp TV
     // width and the weighted network label collapses to 0 width.
-    private lateinit var moviesHeaderButton: Button
+    internal lateinit var moviesHeaderButton: Button
     internal var categoryButton: Button? = null
     internal lateinit var goLiveButton: Button
     private lateinit var compactControls: LinearLayout
@@ -525,6 +525,7 @@ class MainActivity : Activity() {
                 showMoviesList()
             }
         }
+        moviesHeaderButton.id = View.generateViewId()
         if (isTv) {
             for (tab in listOf(backToTvButton, moviesHeaderButton)) {
                 tab.isSingleLine = true
@@ -824,7 +825,7 @@ class MainActivity : Activity() {
         centerPlayButton = ImageButton(this).apply {
             setImageResource(R.drawable.ic_play)
             imageTintList = ColorStateList.valueOf(Color.WHITE)
-            background = shape(0x99000000.toInt(), 0x40ffffff.toInt(), componentRadiusDp, 1)
+            background = shape(0x99000000.toInt(), 0x40ffffff.toInt(), playerButtonRadiusDp, 1)
             contentDescription = "Resume playback"
             isFocusable = false
             visibility = View.GONE
@@ -897,7 +898,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             textSize = if (isTv) 12f else 12f
             gravity = Gravity.CENTER
-            background = overlayButtonBackground()
+            background = overlayButtonBackground(playerButtonRadiusDp)
             visibility = View.GONE
             setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
             setOnClickListener { seekMovieBy(-10_000) }
@@ -915,7 +916,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             textSize = if (isTv) 12f else 12f
             gravity = Gravity.CENTER
-            background = overlayButtonBackground()
+            background = overlayButtonBackground(playerButtonRadiusDp)
             visibility = View.GONE
             setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
             setOnClickListener { seekMovieBy(10_000) }
@@ -1195,7 +1196,7 @@ class MainActivity : Activity() {
             minimumHeight = 0
             scaleType = ImageView.ScaleType.FIT_CENTER
             setPadding(dp(6), dp(6), dp(6), dp(6))
-            background = overlayButtonBackground()
+            background = overlayButtonBackground(playerButtonRadiusDp)
             setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
             setOnClickListener { onBackPressed() }
         }
@@ -1275,9 +1276,9 @@ class MainActivity : Activity() {
             minimumHeight = 0
             setPadding(0, 0, 0, 0)
             background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), glassShape(componentRadiusDp, cyan, 2))
-                addState(intArrayOf(android.R.attr.state_pressed), shape(glassHi, cyan, componentRadiusDp))
-                addState(intArrayOf(), glassShape(componentRadiusDp))
+                addState(intArrayOf(android.R.attr.state_focused), glassShape(playerButtonRadiusDp, cyan, 2))
+                addState(intArrayOf(android.R.attr.state_pressed), shape(glassHi, cyan, playerButtonRadiusDp))
+                addState(intArrayOf(), glassShape(playerButtonRadiusDp))
             }
             visibility = View.GONE
             setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
@@ -1681,11 +1682,9 @@ class MainActivity : Activity() {
         if (compact == miniBarTwoRow && fullScreen == barStyledForFullscreen) return
         miniBarTwoRow = compact
         barStyledForFullscreen = fullScreen
-        val chipRadius = if (fullScreen) 6 else componentRadiusDp
         val chipInset = dp(if (fullScreen) 8 else 6)
         overlayBar.background = shape(0xe6121216.toInt(), 0x44ffffff.toInt(),
             if (fullScreen) 30 else componentRadiusDp, 1)
-        playPauseButton.background = playPauseButtonBackground(circle = fullScreen)
         val transport = listOf(playPauseButton, seekBackButton, seekForwardButton)
         val options = listOf(
             movieStopButton, moviePrevButton, movieNextButton, movieAudioButton,
@@ -1703,8 +1702,8 @@ class MainActivity : Activity() {
             control.minWidth = 0
             control.minimumWidth = 0
             control.letterSpacing = 0f
-            control.background = if (seekStep) overlayButtonBackground() else
-                android.graphics.drawable.InsetDrawable(rowChipBackground(chipRadius), 0, chipInset, 0, chipInset)
+            control.background = if (seekStep) overlayButtonBackground(playerButtonRadiusDp) else
+                android.graphics.drawable.InsetDrawable(rowChipBackground(), 0, chipInset, 0, chipInset)
             val padding = dp(if (compact) 3 else 9)
             control.setPadding(padding, 0, padding, 0)
             if (android.os.Build.VERSION.SDK_INT >= 26) {
@@ -1718,7 +1717,7 @@ class MainActivity : Activity() {
         }
         playPauseButton.setPadding(dp(11), dp(11), dp(11), dp(11))
         fullscreenButton.background = android.graphics.drawable.InsetDrawable(
-            rowChipBackground(chipRadius), 0, chipInset, 0, chipInset,
+            rowChipBackground(), 0, chipInset, 0, chipInset,
         )
         fullscreenButton.setPadding(dp(9), dp(9), dp(9), dp(9))
         seekBar.layoutParams = LinearLayout.LayoutParams(0, dp(if (compact) 32 else 40), 1f)
@@ -2049,8 +2048,10 @@ class MainActivity : Activity() {
                 showMoviesList()
             } else if (moviesSeeAll != null) {
                 // Back from a See All list returns to its tab.
+                val previousRail = moviesSeeAll?.title
                 moviesSeeAll = null
                 renderCurrentMoviesTab()
+                if (isTv) movieResults.findViewWithTag<View>("seeAll:$previousRail")?.requestFocus()
             } else {
                 // Backing out of the Movies section stops a movie playing
                 // in the mini player — otherwise it would keep playing in
@@ -2082,9 +2083,9 @@ class MainActivity : Activity() {
 
     /** Handle channel keys before a player control or WebView can consume them. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (moveTvMovieFocus(event)) return true
         val vertical = event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
-        val watchingChannel = !moviesOpen && playingMovie == null && selected != null &&
-            (fullScreen || isTv && (playerPane.hasFocus() || browseHidden && currentFocus == null))
+        val watchingChannel = fullScreen && !moviesOpen && playingMovie == null && selected != null
         if (vertical && watchingChannel) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 stepChannel(if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1)

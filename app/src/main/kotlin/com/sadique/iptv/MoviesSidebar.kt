@@ -28,10 +28,14 @@ internal fun MainActivity.buildMovieSearchInput(): EditText {
         isSingleLine = true
         inputType = InputType.TYPE_CLASS_TEXT
         imeOptions = EditorInfo.IME_ACTION_SEARCH
-        hint = "Movie ka naam…"
-        textSize = if (isTv) 17f else 15f
-        minimumHeight = dp(if (isTv) 56 else 52)
+        hint = if (isTv) "Search titles" else "Movie ka naam…"
+        textSize = if (isTv) 14f else 15f
+        minimumHeight = dp(if (isTv) 34 else 52)
         styleSearchField()
+        if (isTv) {
+            gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+            setPaddingRelative(dp(9), dp(3), dp(8), dp(3))
+        }
         setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
                 searchMovies()
@@ -45,8 +49,7 @@ internal fun MainActivity.buildMovieSearchInput(): EditText {
                 (keyCode == KeyEvent.KEYCODE_DPAD_DOWN || keyCode == KeyEvent.KEYCODE_DPAD_UP)) {
                 val direction = if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) View.FOCUS_DOWN
                     else View.FOCUS_UP
-                focusSearch(direction)?.requestFocus()
-                true
+                focusSearch(direction)?.requestFocus() == true
             } else {
                 false
             }
