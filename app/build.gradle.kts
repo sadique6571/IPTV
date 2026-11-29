@@ -53,9 +53,10 @@ android {
         applicationId = "com.sadique.iptv"
         minSdk = 23
         targetSdk = 34
-        versionCode = 82
-        versionName = "2.0.33"
+        versionCode = 83
+        versionName = "2.0.34"
     }
+    testOptions.unitTests.isIncludeAndroidResources = true
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
@@ -70,6 +71,7 @@ kotlin {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("org.json:json:20240303")
     // Media3 1.9.2 is the newest stable that still builds against compileSdk 35:
     // 1.11.x requires minCompileSdk 36 (checked in the published AAR metadata).

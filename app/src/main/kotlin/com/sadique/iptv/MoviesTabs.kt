@@ -40,11 +40,12 @@ internal fun MainActivity.buildMoviesTabsRow(): LinearLayout {
     val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     for (tab in MoviesTab.values()) {
         val chipView = chip(tab.label) { selectMoviesTab(tab) }
+        compactMovieButton(chipView)
         chipView.tag = tab
         chipView.id = View.generateViewId()
         chipView.isSelected = tab == moviesTab
         refreshFilterText(chipView)
-        chipView.nextFocusUpId = movieSearchInput.id
+        chipView.nextFocusUpId = if (isTv) moviesHeaderButton.id else movieSearchInput.id
         row.addView(chipView, LinearLayout.LayoutParams(-2, -2).apply {
             marginEnd = dp(8)
         })
@@ -66,6 +67,7 @@ internal fun MainActivity.setFirstContentBackLink(view: View?) {
 internal fun MainActivity.selectMoviesTab(tab: MoviesTab) {
     moviesTab = tab
     movieResultsAreSearch = false
+    if (isTv) movieResultsScroll.scrollTo(0, 0)
     movieSearchRequest++
     movieSearchFilters.visibility = View.GONE
     moviesReturnPosition = null
@@ -78,14 +80,13 @@ internal fun MainActivity.selectMoviesTab(tab: MoviesTab) {
  * current tab, or the See All list on top of it). Never changes the
  * tab — that is selectMoviesTab's job. */
 internal fun MainActivity.renderCurrentMoviesTab() {
+    val previous = if (isTv) movieResults.findFocus()?.let { movieBrowsePosition(it) } else null
     movieStatus.visibility = View.VISIBLE
     movieProgress.visibility = View.GONE
     val seeAll = moviesSeeAll
     if (seeAll != null) {
         renderMoviesSeeAll(seeAll)
-        return
-    }
-    when (moviesTab) {
+    } else when (moviesTab) {
         MoviesTab.HOME -> renderMoviesHome()
         MoviesTab.MOVIES -> renderMoviesFeedTab(
             "Movies", movieFeedNew, "Abhi koi nayi movie nahi mili.", true,
@@ -104,6 +105,7 @@ internal fun MainActivity.renderCurrentMoviesTab() {
     // restores 55/45 when content opens — re-check the split after
     // every content render.
     updateMiniPlayerLayout()
+    if (previous != null && moviesListPane.isShown) restoreMovieBrowseFocus(previous)
 }
 
 /** A tab that is one vertical list of movie rows (Movies / TV Shows /
@@ -139,7 +141,7 @@ internal fun MainActivity.renderMoviesFeedTab(
     linkMovieRowActions(rows)
     setFirstContentBackLink(rows.firstOrNull())
     linkMoviesTabFocus()
-    movieResultsScroll.post { movieResultsScroll.scrollTo(0, 0) }
+    if (!isTv) movieResultsScroll.post { movieResultsScroll.scrollTo(0, 0) }
 }
 
 /** Genres tab: genre chips + the picked genre's movies (loaded from
@@ -156,6 +158,7 @@ internal fun MainActivity.renderMoviesGenres() {
                 loadMoviesGenre(genre)
             }
         }
+        compactMovieButton(chipView)
         chipView.tag = genre
         chipView.id = View.generateViewId()
         chipView.isSelected = genre == moviesGenre
@@ -168,6 +171,7 @@ internal fun MainActivity.renderMoviesGenres() {
     val genreScroll = HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
+        movieScroller(this)
         addView(movieGenreRow)
     }
     movieResults.addView(genreScroll, LinearLayout.LayoutParams(-1, -2).apply {
@@ -179,6 +183,7 @@ internal fun MainActivity.renderMoviesGenres() {
     movieGenreQuickRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     for (term in listOf("Marvel", "DC", "Bollywood", "Punjabi", "Action", "Comedy")) {
         val quickChip = chip(term) { quickSearchMovie(term) }
+        compactMovieButton(quickChip)
         quickChip.id = View.generateViewId()
         movieGenreQuickRow.addView(quickChip, LinearLayout.LayoutParams(-2, -2).apply {
             marginEnd = dp(8)
@@ -187,6 +192,7 @@ internal fun MainActivity.renderMoviesGenres() {
     val quickScroll = HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
+        movieScroller(this)
         addView(movieGenreQuickRow)
     }
     movieResults.addView(quickScroll, LinearLayout.LayoutParams(-1, -2).apply {
@@ -287,10 +293,14 @@ internal fun MainActivity.firstMoviesTabChipId(): Int =
  * sit ABOVE the content, so it is DOWN/UP. */
 internal fun MainActivity.linkMoviesTabFocus() {
     val first = firstFocusableDeep(movieResults)
+    if (first != null && first.id == View.NO_ID) first.id = View.generateViewId()
     val firstId = first?.id ?: View.NO_ID
+    if (isTv) movieSearchInput.nextFocusDownId = if (movieSearchFilters.isShown) {
+        movieSearchFilters.getChildAt(0).id
+    } else firstId
     for (i in 0 until moviesTabRow.childCount) {
         val child = moviesTabRow.getChildAt(i) ?: continue
-        child.nextFocusDownId = firstId
+        child.nextFocusDownId = if (isTv && movieSearchFilters.isShown) movieSearchFilters.getChildAt(0).id else firstId
     }
     if (first != null) {
         first.nextFocusUpId = moviesTabRow.findViewWithTag<View>(moviesTab)?.id ?: firstMoviesTabChipId()

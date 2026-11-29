@@ -96,8 +96,31 @@ private fun View.movieRailScroll(): HorizontalScrollView? {
 }
 
 internal fun MainActivity.rememberMovieBrowsePosition(card: View) {
-    val tag = card.tag as? String ?: return
-    moviesReturnPosition = MovieBrowsePosition(tag, movieResultsScroll.scrollY, card.movieRailScroll()?.scrollX ?: 0)
+    moviesReturnPosition = movieBrowsePosition(card)
+}
+
+internal fun MainActivity.movieBrowsePosition(view: View): MovieBrowsePosition? {
+    val tag = if (view.tag == "rowAction") (view.parent as? View)?.tag?.let { "action:$it" }
+        else view.tag as? String
+    return tag?.let { MovieBrowsePosition(it, movieResultsScroll.scrollY, view.movieRailScroll()?.scrollX ?: 0) }
+}
+
+internal fun MainActivity.restoreMovieBrowseFocus(position: MovieBrowsePosition?) {
+    val key = position?.cardTag
+    val card = if (key?.startsWith("action:") == true) {
+        movieResults.findViewWithTag<View>(key.removePrefix("action:"))?.findViewWithTag<View>("rowAction")
+    } else key?.let { movieResults.findViewWithTag<View>(it) }
+    val target = card ?: firstFocusableDeep(movieResults)
+        ?: moviesTabRow.findViewWithTag<View>(moviesTab) ?: movieSearchInput
+    target.requestFocus()
+    OneShotPreDrawListener.add(target) {
+        if (!target.isShown || !target.isFocused) return@add
+        if (position != null && card != null) {
+            card.movieRailScroll()?.scrollTo(position.scrollX, 0)
+            movieResultsScroll.scrollTo(0, position.scrollY)
+        }
+        target.requestRectangleOnScreen(Rect(0, 0, target.width, target.height), true)
+    }
 }
 
 internal fun MainActivity.buildMoviesView(): LinearLayout {
@@ -106,15 +129,24 @@ internal fun MainActivity.buildMoviesView(): LinearLayout {
         visibility = View.GONE
     }
     movieSearchInput = buildMovieSearchInput()
-    view.addView(movieSearchInput, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+    if (!isTv) view.addView(movieSearchInput, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
 
     moviesListPane = column()
     moviesTabRow = buildMoviesTabsRow()
     val tabs = HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false
+        movieScroller(this)
         addView(moviesTabRow)
     }
-    moviesListPane.addView(tabs, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+    if (isTv) {
+        val toolbar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        toolbar.addView(movieSearchInput, LinearLayout.LayoutParams(dp(174), dp(36)).apply { marginEnd = dp(9) })
+        toolbar.addView(tabs, LinearLayout.LayoutParams(0, -2, 1f))
+        moviesListPane.addView(toolbar, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+        linkMovieStrip(listOf(movieSearchInput) + (0 until moviesTabRow.childCount).map(moviesTabRow::getChildAt))
+    } else {
+        moviesListPane.addView(tabs, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+    }
     movieSearchFilters = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         visibility = View.GONE
@@ -125,12 +157,14 @@ internal fun MainActivity.buildMoviesView(): LinearLayout {
             markChipByTag(movieSearchFilters, filter)
             showMovieResults(moveFocus = false)
         }
+        compactMovieButton(control)
         control.tag = filter
         control.id = View.generateViewId()
         movieSearchFilters.addView(control, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(4) })
     }
     moviesListPane.addView(HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false
+        movieScroller(this)
         addView(movieSearchFilters)
     }, LinearLayout.LayoutParams(-1, -2))
     movieStatus = label("", if (isTv) 14 else 13, muted)
@@ -141,15 +175,15 @@ internal fun MainActivity.buildMoviesView(): LinearLayout {
     }
     moviesListPane.addView(movieProgress)
     movieResults = column()
-    movieResultsScroll = ScrollView(this).apply { addView(movieResults) }
+    movieResultsScroll = ScrollView(this).apply { movieScroller(this); addView(movieResults) }
     moviesListPane.addView(movieResultsScroll, LinearLayout.LayoutParams(-1, 0, 1f))
     view.addView(moviesListPane, LinearLayout.LayoutParams(-1, 0, 1f))
-    backToTvButton.nextFocusDownId = movieSearchInput.id
-    movieSearchInput.nextFocusUpId = backToTvButton.id
+    if (isTv) moviesHeaderButton.nextFocusDownId = movieSearchInput.id else backToTvButton.nextFocusDownId = movieSearchInput.id
+    movieSearchInput.nextFocusUpId = if (isTv) moviesHeaderButton.id else backToTvButton.id
     movieSearchInput.nextFocusDownId = firstMoviesTabChipId()
     // ---- Details pane ----
     moviesDetailsPane = column().apply { visibility = View.GONE }
-    movieDetailsScroll = ScrollView(this)
+    movieDetailsScroll = ScrollView(this).apply { movieScroller(this) }
     val detailsInner = column()
     movieDetailsScroll.addView(detailsInner)
     val detailsHeader = LinearLayout(this).apply {
@@ -157,14 +191,14 @@ internal fun MainActivity.buildMoviesView(): LinearLayout {
         gravity = Gravity.CENTER_VERTICAL
     }
     movieDetailsPoster = FrameLayout(this).apply { visibility = View.GONE }
-    detailsHeader.addView(movieDetailsPoster, LinearLayout.LayoutParams(dp(92), dp(138)).apply {
+    detailsHeader.addView(movieDetailsPoster, LinearLayout.LayoutParams(dp(if (isTv) 60 else 92), dp(if (isTv) 90 else 138)).apply {
         marginEnd = dp(12)
     })
     val detailsHeading = column()
     detailsHeader.addView(detailsHeading, LinearLayout.LayoutParams(0, -2, 1f))
     detailsInner.addView(detailsHeader)
     movieDetailsTitle = TextView(this).apply {
-        textSize = if (isTv) 25f else 20f
+        textSize = if (isTv) 21f else 20f
         setTypeface(null, Typeface.BOLD)
         setTextColor(textColor)
     }
@@ -186,6 +220,7 @@ internal fun MainActivity.buildMoviesView(): LinearLayout {
         movieDetailsDesc.maxLines = if (expand) Int.MAX_VALUE else 3
         movieDetailsMoreButton.text = if (expand) "Less" else "More"
     }.apply { visibility = View.GONE }
+    compactMovieButton(movieDetailsMoreButton)
     detailsInner.addView(movieDetailsMoreButton, LinearLayout.LayoutParams(-2, -2).apply {
         bottomMargin = dp(12)
     })
@@ -204,6 +239,7 @@ internal fun MainActivity.buildMoviesView(): LinearLayout {
     movieSeasonScroll = HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
+        movieScroller(this)
         visibility = View.GONE
     }
     movieSeasonRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -223,9 +259,9 @@ internal fun MainActivity.buildMoviesView(): LinearLayout {
     })
     val detailsActions = column()
     movieDetailsStatus = label("", if (isTv) 15 else 13, muted)
-    detailsActions.addView(movieDetailsStatus)
+    if (!isTv) detailsActions.addView(movieDetailsStatus)
     movieResumeButton = button("Resume", R.drawable.ic_play) {}.apply { visibility = View.GONE }
-    detailsActions.addView(movieResumeButton, LinearLayout.LayoutParams(-1, -2).apply {
+    if (!isTv) detailsActions.addView(movieResumeButton, LinearLayout.LayoutParams(-1, -2).apply {
         topMargin = dp(8)
     })
     moviePlayButton = Button(this).apply {
@@ -249,14 +285,19 @@ internal fun MainActivity.buildMoviesView(): LinearLayout {
         isEnabled = false
         setOnClickListener { playSelectedMovie() }
     }
-    detailsActions.addView(moviePlayButton, LinearLayout.LayoutParams(-1, -2).apply {
+    if (!isTv) detailsActions.addView(moviePlayButton, LinearLayout.LayoutParams(-1, -2).apply {
         topMargin = dp(12)
     })
     val actionsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     movieDownloadButton = button("Download") { startMovieDownload() }
     movieFavButton = button("Favorite") { toggleFavoriteMovie() }
     val back = button("Back") { showMoviesList() }
-    for ((index, action) in listOf(movieDownloadButton, movieFavButton, back).withIndex()) {
+    if (isTv) {
+        for (action in listOf(movieResumeButton, moviePlayButton, movieDownloadButton, movieFavButton, back)) {
+            compactMovieButton(action)
+            actionsRow.addView(action, LinearLayout.LayoutParams(-2, dp(36)).apply { marginEnd = dp(6) })
+        }
+    } else for ((index, action) in listOf(movieDownloadButton, movieFavButton, back).withIndex()) {
         action.minWidth = 0
         action.minimumWidth = 0
         action.textSize = if (isTv) 14f else 13f
@@ -268,6 +309,7 @@ internal fun MainActivity.buildMoviesView(): LinearLayout {
     detailsActions.addView(actionsRow, LinearLayout.LayoutParams(-1, -2).apply {
         topMargin = dp(8)
     })
+    if (isTv) detailsActions.addView(movieDetailsStatus)
     detailsInner.addView(detailsActions, 1, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
     moviesDetailsPane.addView(movieDetailsScroll, LinearLayout.LayoutParams(-1, -1))
     view.addView(moviesDetailsPane, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -392,6 +434,7 @@ internal fun MainActivity.showMoviesList() {
     }
     moviesDetailsPane.visibility = View.GONE
     moviesListPane.visibility = View.VISIBLE
+    if (isTv) moviesHeaderButton.nextFocusDownId = movieSearchInput.id
     // No search on screen — re-render whatever tab (or See All list)
     // was showing, so a favorite toggle or a finished movie is
     // reflected. A search result stays as it is.
@@ -402,6 +445,10 @@ internal fun MainActivity.showMoviesList() {
     if (!movieResultsAreSearch &&
         (!isTv || position == null || moviesTab == MoviesTab.HOME || moviesTab == MoviesTab.MY_LIST)
     ) renderCurrentMoviesTab()
+    if (isTv) {
+        restoreMovieBrowseFocus(position)
+        return
+    }
     val card = position?.let { movieResults.findViewWithTag<View>(it.cardTag) }
     val target = card ?: firstFocusableDeep(movieResults)
         ?: moviesTabRow.getChildAt(0)
@@ -434,6 +481,7 @@ internal fun MainActivity.focusMoviePanel() {
 internal fun MainActivity.showMoviesDetails() {
     moviesListPane.visibility = View.GONE
     moviesDetailsPane.visibility = View.VISIBLE
+    if (isTv) moviesHeaderButton.nextFocusDownId = movieFavButton.id
     movieFavButton.post {
         if (moviesOpen && movieFavButton.isShown) {
             val action = when {
@@ -555,8 +603,8 @@ private fun MainActivity.showMovieResults(moveFocus: Boolean = true) {
     }
     val selectedFilter = movieSearchFilters.findViewWithTag<View>(movieSearchFilter)
     rows.firstOrNull()?.nextFocusUpId = selectedFilter?.id ?: View.NO_ID
-    movieResultsScroll.post { movieResultsScroll.scrollTo(0, 0) }
-    if (moveFocus && moviesListPane.isShown) rows.firstOrNull()?.requestFocus()
+    if (!isTv) movieResultsScroll.post { movieResultsScroll.scrollTo(0, 0) }
+    if (moveFocus && moviesListPane.isShown && (!isTv || movieSearchInput.hasFocus())) rows.firstOrNull()?.requestFocus()
 }
 
 /** Links each movie row's action button (♥ fav / ✕ remove) up and down
@@ -566,6 +614,10 @@ private fun MainActivity.showMovieResults(moveFocus: Boolean = true) {
 internal fun MainActivity.linkMovieRowActions(rows: List<View>) {
     for (i in rows.indices) {
         val row = rows[i] as? LinearLayout ?: continue
+        if (isTv) {
+            row.nextFocusUpId = rows.getOrNull(i - 1)?.id ?: View.NO_ID
+            row.nextFocusDownId = rows.getOrNull(i + 1)?.id ?: row.id
+        }
         val action = (0 until row.childCount).mapNotNull { row.getChildAt(it) }
             .firstOrNull { it.tag == "rowAction" } ?: continue
         if (i > 0) action.nextFocusUpId = rows[i - 1].id
@@ -577,7 +629,7 @@ internal fun MainActivity.linkMovieRowActions(rows: List<View>) {
 internal fun MainActivity.sectionLabel(text: String) =
     label(text, if (isTv) 17 else 16, textColor).apply {
         setTypeface(null, Typeface.BOLD)
-        setPadding(0, dp(10), 0, dp(4))
+        setPadding(0, dp(if (isTv) 4 else 10), 0, dp(if (isTv) 3 else 4))
     }
 
 
@@ -591,19 +643,19 @@ internal fun MainActivity.continueRow(entry: MovieStore.ContinueEntry): View {
         id = View.generateViewId()
         isFocusable = true
         isClickable = true
-        minimumHeight = dp(if (isTv) 96 else 88)
+        minimumHeight = dp(if (isTv) 60 else 88)
         setPadding(dp(14), dp(10), dp(14), dp(10))
         background = rowBackground(false)
         elevation = dp(3).toFloat()
-        setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
+        if (!isTv) setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
         tag = "continue:${entry.subjectId}"
         setOnClickListener {
             rememberMovieBrowsePosition(this)
             resumeMovie(entry)
         }
     }
-    val posterWidth = dp(if (isTv) 60 else 56)
-    val posterHeight = dp(if (isTv) 90 else 84)
+    val posterWidth = dp(if (isTv) 34 else 56)
+    val posterHeight = dp(if (isTv) 51 else 84)
     row.addView(
         posterTile(entry.posterUrl, entry.title),
         LinearLayout.LayoutParams(posterWidth, posterHeight),
@@ -724,19 +776,19 @@ internal fun MainActivity.movieRow(movie: MovieBox.Movie, backgroundLoad: Boolea
         id = View.generateViewId()
         isFocusable = true
         isClickable = true
-        minimumHeight = dp(if (isTv) 96 else 88)
+        minimumHeight = dp(if (isTv) 60 else 88)
         setPadding(dp(14), dp(10), dp(14), dp(10))
         background = rowBackground(false)
         elevation = dp(3).toFloat()
-        setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
+        if (!isTv) setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
         tag = "movie:${movie.subjectId}"
         setOnClickListener {
             rememberMovieBrowsePosition(this)
             openMovieDetails(movie)
         }
     }
-    val posterWidth = dp(if (isTv) 60 else 56)
-    val posterHeight = dp(if (isTv) 90 else 84)
+    val posterWidth = dp(if (isTv) 34 else 56)
+    val posterHeight = dp(if (isTv) 51 else 84)
     row.addView(
         posterTile(movie.posterUrl, movie.title, backgroundLoad),
         LinearLayout.LayoutParams(posterWidth, posterHeight),

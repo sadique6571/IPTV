@@ -230,7 +230,7 @@ internal fun MainActivity.renderDownloads() {
     linkMovieRowActions(rows)
     setFirstContentBackLink(rows.firstOrNull())
     linkMoviesTabFocus()
-    movieResultsScroll.post { movieResultsScroll.scrollTo(0, 0) }
+    if (!isTv) movieResultsScroll.post { movieResultsScroll.scrollTo(0, 0) }
 }
 
 private fun MainActivity.downloadRow(entry: DownloadedMovie): View {
@@ -244,7 +244,8 @@ private fun MainActivity.downloadRow(entry: DownloadedMovie): View {
         setPadding(dp(14), dp(10), dp(14), dp(10))
         background = rowBackground(false)
         elevation = dp(3).toFloat()
-        setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
+        tag = "download:${entry.key}"
+        if (!isTv) setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
         if (entry.complete) setOnClickListener { playDownloadedMovie(entry) }
     }
     row.addView(

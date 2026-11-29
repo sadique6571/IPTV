@@ -89,6 +89,7 @@ internal val liveRed = 0xffbc334b.toInt()
 internal val overlayDark = 0x99060a1e.toInt() // Qwen meta chip / overlay pill
 internal val accent = cyan // focus strokes, status text, list counts
 internal const val componentRadiusDp = 10
+internal const val playerButtonRadiusDp = 4
 
 internal fun formatTime(valueMs: Long): String {
     val totalSeconds = valueMs / 1000
@@ -526,29 +527,28 @@ internal fun Context.navItem(labelText: String, iconRes: Int = 0, action: () -> 
 }
 
 /** The back, seek and header icon buttons show a cyan ring on focus. */
-internal fun Context.overlayButtonBackground() = StateListDrawable().apply {
-    addState(intArrayOf(android.R.attr.state_focused), shape(0xcc000000.toInt(), cyan, componentRadiusDp, 2))
-    addState(intArrayOf(android.R.attr.state_pressed), shape(0x99000000.toInt(), cyan, componentRadiusDp, 1))
-    addState(intArrayOf(), shape(Color.TRANSPARENT, Color.TRANSPARENT, componentRadiusDp, 0))
+internal fun Context.overlayButtonBackground(radiusDp: Int = componentRadiusDp) = StateListDrawable().apply {
+    addState(intArrayOf(android.R.attr.state_focused), shape(0xcc000000.toInt(), cyan, radiusDp, 2))
+    addState(intArrayOf(android.R.attr.state_pressed), shape(0x99000000.toInt(), cyan, radiusDp, 1))
+    addState(intArrayOf(), shape(Color.TRANSPARENT, Color.TRANSPARENT, radiusDp, 0))
 }
 
 /** Small frosted-grey glass chip for the on-video row buttons
  * (demo UI): the demo's chips are grey pills — lighter than the
  * dark bar, so they read as grey in any scene — with soft
  * corners, not near-pill round. Cyan ring on D-pad focus. */
-internal fun Context.rowChipBackground(radiusDp: Int = componentRadiusDp) = StateListDrawable().apply {
-    addState(intArrayOf(android.R.attr.state_focused, android.R.attr.state_selected), shape(teal, cyan, radiusDp, 2))
-    addState(intArrayOf(android.R.attr.state_focused), shape(0xff37373c.toInt(), cyan, radiusDp, 2))
-    addState(intArrayOf(android.R.attr.state_pressed), shape(0xff45454a.toInt(), cyan, radiusDp, 1))
-    addState(intArrayOf(android.R.attr.state_selected), shape(teal, teal, radiusDp, 0))
-    addState(intArrayOf(), shape(0xd9343439.toInt(), 0x12ffffff, radiusDp, 1))
+internal fun Context.rowChipBackground() = StateListDrawable().apply {
+    addState(intArrayOf(android.R.attr.state_focused, android.R.attr.state_selected), shape(teal, cyan, playerButtonRadiusDp, 2))
+    addState(intArrayOf(android.R.attr.state_focused), shape(0xff37373c.toInt(), cyan, playerButtonRadiusDp, 2))
+    addState(intArrayOf(android.R.attr.state_pressed), shape(0xff45454a.toInt(), cyan, playerButtonRadiusDp, 1))
+    addState(intArrayOf(android.R.attr.state_selected), shape(teal, teal, playerButtonRadiusDp, 0))
+    addState(intArrayOf(), shape(0xd9343439.toInt(), 0x12ffffff, playerButtonRadiusDp, 1))
 }
 
-internal fun Context.playPauseButtonBackground(circle: Boolean = false) = StateListDrawable().apply {
-    val radius = if (circle) 23 else componentRadiusDp
-    addState(intArrayOf(android.R.attr.state_focused), shape(Color.WHITE, cyan, radius, 2))
-    addState(intArrayOf(android.R.attr.state_pressed), shape(Color.WHITE, cyan, radius, 1))
-    addState(intArrayOf(), shape(Color.WHITE, Color.TRANSPARENT, radius, 0))
+internal fun Context.playPauseButtonBackground() = StateListDrawable().apply {
+    addState(intArrayOf(android.R.attr.state_focused), shape(Color.WHITE, cyan, playerButtonRadiusDp, 2))
+    addState(intArrayOf(android.R.attr.state_pressed), shape(Color.WHITE, cyan, playerButtonRadiusDp, 1))
+    addState(intArrayOf(), shape(Color.WHITE, Color.TRANSPARENT, playerButtonRadiusDp, 0))
 }
 
 

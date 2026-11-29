@@ -20,7 +20,7 @@ internal data class MoviesSeeAll(val title: String, val movies: List<MovieBox.Mo
 
 /** One rail: section header (title + See All) + a horizontal row of
  * poster cards. */
-internal fun MainActivity.buildMoviesRail(title: String, movies: List<MovieBox.Movie>): View {
+internal fun MainActivity.buildMoviesRail(title: String, movies: List<MovieBox.Movie>, bands: MutableList<List<View>>): View {
     val rail = column()
     val header = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -28,6 +28,8 @@ internal fun MainActivity.buildMoviesRail(title: String, movies: List<MovieBox.M
     }
     header.addView(sectionLabel(title), LinearLayout.LayoutParams(0, -2, 1f))
     val seeAll = button("See All", R.drawable.ic_chevron_right, iconEnd = true) { showMoviesSeeAll(title, movies) }
+    compactMovieButton(seeAll)
+    seeAll.tag = "seeAll:$title"
     header.addView(seeAll)
     rail.addView(header)
     val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -36,11 +38,16 @@ internal fun MainActivity.buildMoviesRail(title: String, movies: List<MovieBox.M
     // queue behind off-screen ones.
     val eagerCount = if (isTv) 8 else 4
     for ((index, movie) in movies.withIndex()) {
-        row.addView(posterCard(movie, backgroundLoad = index >= eagerCount), LinearLayout.LayoutParams(-2, -2).apply {
+        row.addView(posterCard(movie, backgroundLoad = index >= eagerCount).apply { tag = "poster:$title:${movie.subjectId}" }, LinearLayout.LayoutParams(-2, -2).apply {
             marginEnd = dp(12)
         })
     }
+    if (isTv) {
+        bands += listOf(seeAll)
+        bands += (0 until row.childCount).map(row::getChildAt)
+    }
     val scroller = HorizontalScrollView(this).apply {
+        movieScroller(this)
         isHorizontalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
         addView(row)
@@ -52,7 +59,7 @@ internal fun MainActivity.buildMoviesRail(title: String, movies: List<MovieBox.M
 /** Poster card: 2:3 poster + title + year (and a HINDI note for
  * Hindi-dubbed titles). Tapping opens the details pane. */
 internal fun MainActivity.posterCard(movie: MovieBox.Movie, backgroundLoad: Boolean = false): View {
-    val cardWidth = dp(if (isTv) 150 else 120)
+    val cardWidth = dp(if (isTv) 98 else 120)
     val posterHeight = cardWidth * 3 / 2
     val card = column().apply {
         contentDescription = listOf(movie.title, movie.year).filter { it.isNotBlank() }.joinToString(", ")
@@ -62,7 +69,7 @@ internal fun MainActivity.posterCard(movie: MovieBox.Movie, backgroundLoad: Bool
         tag = "poster:${movie.subjectId}"
         setPadding(dp(4), dp(4), dp(4), dp(4))
         background = rowBackground(false)
-        setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
+        if (!isTv) setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
         setOnClickListener {
             rememberMovieBrowsePosition(this)
             openMovieDetails(movie)
@@ -97,6 +104,7 @@ internal fun MainActivity.posterCard(movie: MovieBox.Movie, backgroundLoad: Bool
 internal fun MainActivity.showMoviesSeeAll(title: String, movies: List<MovieBox.Movie>) {
     moviesSeeAll = MoviesSeeAll(title, movies)
     renderCurrentMoviesTab()
+    if (isTv) restoreMovieBrowseFocus(null)
 }
 
 internal fun MainActivity.renderMoviesSeeAll(seeAll: MoviesSeeAll) {
@@ -114,5 +122,5 @@ internal fun MainActivity.renderMoviesSeeAll(seeAll: MoviesSeeAll) {
     linkMovieRowActions(rows)
     setFirstContentBackLink(rows.firstOrNull())
     linkMoviesTabFocus()
-    movieResultsScroll.post { movieResultsScroll.scrollTo(0, 0) }
+    if (!isTv) movieResultsScroll.post { movieResultsScroll.scrollTo(0, 0) }
 }

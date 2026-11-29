@@ -215,10 +215,8 @@ private fun MainActivity.setMovieDetailsAction(
             if (retry != null) retry() else playSelectedMovie()
         }
     }
-    val focused = currentFocus
-    val selectedEpisodeFocused = isTv && focused?.parent?.parent === movieEpisodeColumn &&
-        focused?.tag == selectedEpisode
-    if (enabled && (movieFavButton.hasFocus() || selectedEpisodeFocused)) moviePlayButton.requestFocus()
+    if (!isTv && enabled && movieFavButton.hasFocus()) moviePlayButton.requestFocus()
+    linkMovieDetailsActions()
 }
 
 
@@ -340,6 +338,7 @@ internal fun MainActivity.updateMovieSynopsisButton() {
     val visible = movieDetailsDesc.visibility == View.VISIBLE &&
         (movieDetailsDesc.maxLines > 3 || truncated)
     movieDetailsMoreButton.visibility = if (visible) View.VISIBLE else View.GONE
+    linkMovieDetailsActions()
 }
 
 internal fun MainActivity.refreshMovieResume(details: MovieBox.Details) {
@@ -351,8 +350,9 @@ internal fun MainActivity.refreshMovieResume(details: MovieBox.Details) {
         val action = if (entry.positionMs == 0L) "Play" else "Resume"
         movieResumeButton.text = listOf(action, entry.episodeLabel).filter { it.isNotEmpty() }.joinToString(" ")
         movieResumeButton.setOnClickListener { resumeMovie(entry) }
-        if (movieFavButton.hasFocus()) movieResumeButton.requestFocus()
+        if (!isTv && movieFavButton.hasFocus()) movieResumeButton.requestFocus()
     }
+    linkMovieDetailsActions()
 }
 
 
@@ -458,11 +458,10 @@ internal fun MainActivity.rebuildSeasonChips() {
         val labelText = season.name.ifEmpty { "Season ${season.number}" }
         val chipView = chip(labelText) {
             if (selectedSeason != season.number) {
-                selectedSeason = season.number
-                markChipByTag(movieSeasonRow, season.number)
-                showSeasonEpisodes(season.number)
+                selectSeason(season.number)
             }
         }
+        compactMovieButton(chipView)
         chipView.tag = season.number
         chipView.isSelected = season.number == selectedSeason
         refreshFilterText(chipView)
@@ -492,23 +491,38 @@ internal fun MainActivity.showSeasonEpisodes(seasonNumber: Int, activeEpisode: I
     val watched = if (isTv) {
         currentMovieDetails?.audioDubs().orEmpty().flatMap { movieStore.watchedEpisodes(it.subjectId, seasonNumber) }.toSet()
     } else emptySet()
-    // TV uses readable full-width episode rows. Phones retain the compact grid.
+    val available = movieEpisodeColumn.width.takeIf { it > 0 }
+        ?: (resources.displayMetrics.widthPixels - dp(96))
+    val tvColumns = (available / dp(154)).coerceIn(1, 5)
     fun buildGrid(perRow: Int) {
         movieEpisodeColumn.removeAllViews()
+        val bands = mutableListOf<List<View>>()
         for (chunk in season.episodes.chunked(perRow)) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (ep in chunk) {
-                row.addView(seriesEpisodeRow(seasonNumber, ep, ep.number.toString() in watched),
-                    LinearLayout.LayoutParams(if (isTv) -1 else -2, -2).apply {
-                    if (!isTv) marginEnd = dp(8)
+            val buttons = chunk.map { ep ->
+                val item = seriesEpisodeRow(seasonNumber, ep, ep.number.toString() in watched)
+                val width = if (isTv) available / perRow - dp(6) else -2
+                row.addView(item, LinearLayout.LayoutParams(width, if (isTv) dp(36) else -2).apply {
+                    marginEnd = dp(if (isTv) 6 else 8)
                 })
+                item
             }
+            bands += buttons
             movieEpisodeColumn.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(8)
+                bottomMargin = dp(if (isTv) 4 else 8)
             })
         }
+        if (isTv) {
+            val seasons = (0 until movieSeasonRow.childCount).map(movieSeasonRow::getChildAt)
+            linkMovieStrip(seasons)
+            val seasonButton = movieSeasonRow.findViewWithTag<View>(seasonNumber) ?: movieFavButton
+            linkMovieBands(bands, seasonButton)
+            val firstEpisode = bands.firstOrNull()?.firstOrNull()?.id ?: View.NO_ID
+            for (button in seasons) button.nextFocusDownId = firstEpisode
+            linkMovieDetailsActions()
+        }
     }
-    val perRow = if (isTv) 1 else 5
+    val perRow = if (isTv) tvColumns else 5
     buildGrid(perRow)
     if (!isTv) {
         // Auto-fit (mobile): measure the REAL rendered button width
@@ -558,13 +572,16 @@ internal fun MainActivity.seriesEpisodeRow(seasonNumber: Int, ep: MovieBox.Episo
             selectedEpisode = ep.number
             markChipByTag(movieEpisodeColumn, ep.number)
             loadEpisodeStreams()
+        } else if (isTv && moviePlayButton.isEnabled) {
+            moviePlayButton.performClick()
         }
     }.apply {
         if (isTv) {
+            compactMovieButton(this)
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            maxLines = 2
+            maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            textSize = 16f
+            textSize = 14f
             contentDescription = if (watched) "$title, watched" else title
         }
         tag = ep.number
