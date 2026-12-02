@@ -22,12 +22,13 @@ internal fun MainActivity.renderMoviesHome() {
         val cards = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val posters = mutableListOf<View>()
         for (entry in continuing) {
-            val cardWidth = dp(if (isTv) 118 else 116)
+            val cardWidth = dp(POSTER_WIDTH_DP)
             val card = column().apply {
                 id = View.generateViewId()
                 tag = "continue:${entry.subjectId}"
                 isFocusable = true
-                setPadding(dp(5), dp(5), dp(5), dp(5))
+                val inset = dp(POSTER_PADDING_DP)
+                setPadding(inset, inset, inset, inset)
                 background = rowBackground(false)
                 if (!isTv) setOnFocusChangeListener { _, focused -> animateFocusScale(this, focused) }
                 setOnClickListener {
@@ -44,7 +45,8 @@ internal fun MainActivity.renderMoviesHome() {
                         }.show()
                     true
                 }
-                addView(posterTile(entry.posterUrl, entry.title, subjectId = entry.subjectId, isSeries = entry.isSeries), LinearLayout.LayoutParams(cardWidth, dp(if (isTv) 138 else 153)))
+                addView(posterTile(entry.posterUrl, entry.title, subjectId = entry.subjectId, isSeries = entry.isSeries,
+                    fitPoster = true), LinearLayout.LayoutParams(cardWidth, dp(POSTER_HEIGHT_DP)))
                 addView(label(entry.title, 12, textColor).apply {
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
@@ -80,7 +82,7 @@ internal fun MainActivity.renderMoviesHome() {
                 addView(episodes, LinearLayout.LayoutParams(-1, dp(32)))
             } else card
             cards.addView(item, LinearLayout.LayoutParams(-2, -2).apply {
-                marginEnd = dp(8)
+                marginEnd = dp(POSTER_GAP_DP)
             })
         }
         bands += posters
@@ -88,12 +90,12 @@ internal fun MainActivity.renderMoviesHome() {
             movieScroller(this)
             isHorizontalScrollBarEnabled = false
             addView(cards)
-        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
     }
     for ((title, titles) in listOf("Top Picks for You" to movieFeedRecommended, "New Releases" to movieFeedNew, "Favorites" to favorites)) {
         if (titles.isNotEmpty()) {
             movieResults.addView(buildMoviesRail(title, titles, bands), LinearLayout.LayoutParams(-1, -2).apply {
-                bottomMargin = dp(8)
+                bottomMargin = dp(4)
             })
         }
     }

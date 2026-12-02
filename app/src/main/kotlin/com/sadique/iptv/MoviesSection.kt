@@ -498,13 +498,6 @@ internal fun MainActivity.showMoviesDetails() {
 }
 
 
-/** One-tap quick search: fills the search box and runs the search. */
-internal fun MainActivity.quickSearchMovie(term: String) {
-    movieSearchInput.setText(term)
-    searchMovies()
-}
-
-
 internal fun MainActivity.searchMovies() {
     val query = movieSearchInput.text.toString().trim()
     if (query.isEmpty()) {
@@ -535,7 +528,7 @@ internal fun MainActivity.searchMovies() {
     // from it reaches the tabs. showMovieResults moves focus to the
     // first row when results arrive.
     movieSearchInput.requestFocus()
-    val knownTitles = browseFeeds.values.flatten() + movieStore.favoritesList().filter { ProviderCatalog.watchPage(it.subjectId) == null } +
+    val knownTitles = movieStore.favoritesList().filter { ProviderCatalog.watchPage(it.subjectId) == null } +
         movieStore.continueWatching().map { entry ->
             MovieBox.Movie(
                 subjectId = entry.subjectId,
@@ -713,7 +706,8 @@ internal fun MainActivity.continueRow(entry: MovieStore.ContinueEntry): View {
  * background: off-screen tiles (rows/rails below the fold) load on the
  * prefetch pool so they never queue behind the visible posters. */
 internal fun MainActivity.posterTile(posterUrl: String, title: String, backgroundLoad: Boolean = false,
-    subjectId: String = "", isSeries: Boolean = false, year: String = ""): View {
+    subjectId: String = "", isSeries: Boolean = false, year: String = "", imageSize: Int = 320, fitPoster: Boolean = false,
+    deferLoad: ((() -> Unit) -> Unit)? = null): View {
     val tileView = FrameLayout(this)
     val initial = TextView(this).apply {
         text = title.take(1).uppercase()
@@ -724,11 +718,16 @@ internal fun MainActivity.posterTile(posterUrl: String, title: String, backgroun
         background = shape(glassHi, glassHi)
     }
     tileView.addView(initial, FrameLayout.LayoutParams(-1, -1))
-    val poster = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-    tileView.addView(poster, FrameLayout.LayoutParams(-1, -1))
-    LogoLoader.load(this, posterUrl, poster, 320, backgroundLoad) {
-        if (!isDestroyed && subjectId.isNotEmpty()) recoverPoster(poster, posterUrl, subjectId, title, isSeries, year)
+    val poster = ImageView(this).apply {
+        scaleType = if (fitPoster) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
     }
+    tileView.addView(poster, FrameLayout.LayoutParams(-1, -1))
+    val load = {
+        LogoLoader.load(this, posterUrl, poster, imageSize, backgroundLoad) {
+            if (!isDestroyed && subjectId.isNotEmpty()) recoverPoster(poster, posterUrl, subjectId, title, isSeries, year)
+        }
+    }
+    if (deferLoad == null) load() else deferLoad(load)
     return tileView
 }
 

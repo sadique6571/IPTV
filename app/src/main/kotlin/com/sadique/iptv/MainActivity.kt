@@ -385,8 +385,7 @@ class MainActivity : Activity() {
     internal val catalogWorker = Executors.newSingleThreadExecutor()
     internal var movieFeedNew = emptyList<MovieBox.Movie>()
     internal var movieFeedRecommended = emptyList<MovieBox.Movie>()
-    internal val browseFeeds = mutableMapOf<MoviesTab, List<MovieBox.Movie>>()
-    internal val browseFeedRequests = mutableSetOf<MoviesTab>()
+    internal var movieCatalog = emptyList<MovieBox.Movie>()
     internal var movieFeedLoaded = false
     internal var movieFeedLoading = false
     internal var movieFeedRequest = 0
@@ -395,15 +394,7 @@ class MainActivity : Activity() {
     internal var moviesTab = MoviesTab.HOME
     internal lateinit var moviesTabRow: LinearLayout
     internal var moviesSeeAll: MoviesSeeAll? = null
-    // Genres tab: the picked genre + a request counter that drops stale
-    // loads + the genre chips / results column (rebuilt per render).
     internal var moviesGenre = "Action"
-    internal var moviesGenreRequest = 0
-    internal lateinit var movieGenreRow: LinearLayout
-    internal lateinit var movieGenreResults: LinearLayout
-    // Genres tab quick-search chips (Marvel, DC, … — moved here from
-    // the Movies home in v2.0.37): rebuilt per render with the genre row.
-    internal lateinit var movieGenreQuickRow: LinearLayout
     // Downloads (mobile only, MoviesDownloads.kt): one active download
     // on its OWN executor — the shared `imports` executor is
     // single-thread, and a 35-minute download would block every

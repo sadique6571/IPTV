@@ -9,6 +9,7 @@ internal fun MainActivity.loadMovieFeed() {
         movieFeedLoaded = true
         movieFeedRecommended = feed.picks
         movieFeedNew = feed.releases
+        movieCatalog = feed.all
         if (moviesOpen && !movieResultsAreSearch && moviesListPane.isShown) renderCurrentMoviesTab()
     }
     catalogWorker.execute {
@@ -17,18 +18,6 @@ internal fun MainActivity.loadMovieFeed() {
             runCatching { providerCatalog.refresh() }.getOrNull()?.let(::publish)
         } finally {
             runOnUiThread { if (request == movieFeedRequest) movieFeedLoading = false }
-        }
-    }
-}
-
-internal fun MainActivity.loadBrowseFeed(tab: MoviesTab) {
-    if (!browseFeedRequests.add(tab)) return
-    imports.execute {
-        val titles = if (tab == MoviesTab.SHOWS) movieBox.seriesFeed() else movieBox.newMovies()
-        runOnUiThread {
-            if (isDestroyed) return@runOnUiThread
-            browseFeeds[tab] = titles
-            if (moviesOpen && moviesTab == tab && !movieResultsAreSearch && moviesListPane.isShown) renderCurrentMoviesTab()
         }
     }
 }
