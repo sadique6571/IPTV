@@ -175,9 +175,97 @@ class PlayerNavigationTest {
         assertPlayerCorners()
     }
 
+    @Test fun homeFitsTwoCompleteRailsAndTabsUseTheSameCardsWithVisibleFocus() = with(activity) {
+        val titles = (1..32).map {
+            MovieBox.Movie("item$it", "Example title $it", "2026", isHindi = true,
+                isSeries = it > 20, genres = setOf(if (it % 2 == 0) "crm" else "act"))
+        }
+        movieCatalog = titles
+        movieFeedRecommended = titles.take(12)
+        movieFeedNew = titles.drop(12)
+        openMovies()
+        layout()
+        val home = movieResults.findViewWithTag<ViewGroup>("poster:Top Picks for You:item1")
+        val second = movieResults.findViewWithTag<ViewGroup>("poster:New Releases:item13")
+        val rect = Rect()
+        assertTrue(second.getLocalVisibleRect(rect))
+        assertEquals("Home viewport ${movieResultsScroll.height}, rails ${movieResults.height}, card parts ${(0 until second.childCount).map { second.getChildAt(it).height }}", second.height, rect.height())
+        val width = home.width
+        val height = home.height
+        fun grid() = (0 until movieResults.childCount).map(movieResults::getChildAt).filterIsInstance<MoviePosterGrid>().single()
+        for (tab in listOf(MoviesTab.MOVIES, MoviesTab.SHOWS, MoviesTab.GENRES)) {
+            selectMoviesTab(tab)
+            layout()
+            val expected = when (tab) {
+                MoviesTab.SHOWS -> titles.filter { it.isSeries }
+                MoviesTab.GENRES -> titles.filter { "act" in it.genres }
+                else -> titles.filterNot { it.isSeries }
+            }
+            val grid = grid()
+            assertEquals(expected.map { "poster:${it.subjectId}" }, (0 until grid.childCount).map { grid.getChildAt(it).tag })
+            val first = grid.getChildAt(0)
+            assertEquals(width, first.width)
+            assertEquals(height, first.height)
+            assertTrue(first.requestFocus())
+            arrow(KeyEvent.KEYCODE_DPAD_RIGHT)
+            val adjacent = grid.getChildAt(1)
+            assertFocused(adjacent)
+            arrow(KeyEvent.KEYCODE_DPAD_DOWN)
+            val lower = currentFocus!!
+            assertTrue(lower.top > adjacent.top)
+            assertEquals(adjacent.left, lower.left)
+            assertFocused(lower)
+            arrow(KeyEvent.KEYCODE_DPAD_UP)
+            assertFocused(adjacent)
+            renderCurrentMoviesTab()
+            layout()
+            assertFocused(movieResults.findViewWithTag(adjacent.tag))
+        }
+        val crime = movieResults.findViewWithTag<View>("Crime")
+        crime.requestFocus()
+        crime.performClick()
+        layout()
+        assertFocused(movieResults.findViewWithTag("Crime"))
+        arrow(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertFocused(movieResults.findViewWithTag("poster:item2"))
+        arrow(KeyEvent.KEYCODE_DPAD_UP)
+        assertFocused(movieResults.findViewWithTag("Crime"))
+
+        selectMoviesTab(MoviesTab.HOME)
+        movieResults.findViewWithTag<View>("seeAll:New Releases").performClick()
+        layout()
+        assertEquals(movieFeedNew.size, grid().childCount)
+        onBackPressed()
+        layout()
+        assertFocused(movieResults.findViewWithTag("seeAll:New Releases"))
+    }
+
+    @Test fun discoveryRequiresMatchingSubscriptionAndHindiEvidence() = with(activity) {
+        fun edge(id: String, provider: String, offer: String, audio: String, date: String) = org.json.JSONObject("""
+            {"node":{"objectType":"MOVIE","content":{"title":"Title $id","fullPath":"/pk/movie/$id",
+            "originalReleaseDate":"$date","genres":[{"shortName":"drm"}]},
+            "offers":[{"package":{"shortName":"$provider"},"monetizationType":"$offer","audioLanguages":["$audio"]}]}}
+        """)
+        val edges = org.json.JSONArray()
+            .put(edge("older", "nfx", "FLATRATE", "hi", "2021-05-10"))
+            .put(edge("unverified", "nfx", "FLATRATE", "fr", "2024-12-05"))
+            .put(edge("different-provider", "prv", "FLATRATE", "hi", "2024-12-04"))
+            .put(edge("rental", "nfx", "RENT", "hi", "2024-10-10"))
+            .put(edge("future", "nfx", "FLATRATE", "hi", "2099-10-10"))
+            .put(edge("newer", "nfx", "FLATRATE", "hi", "2024-01-03"))
+        val data = org.json.JSONObject().put("netflixNewMovie", org.json.JSONObject().put("edges", edges))
+        getSharedPreferences("provider_catalog_pk_hindi_v1", 0).edit().putString("feed", data.toString()).commit()
+        assertEquals(listOf("Title newer", "Title older"), providerCatalog.saved().all.map { it.title })
+    }
+
     @Test fun providerRailsCarryBothTypesAndNoDuplicateReleases() = with(activity) {
         val feed = providerCatalog.saved()
-        for (rail in listOf(feed.picks, feed.releases)) {
+        assertTrue(feed.all.all { it.isHindi })
+        assertTrue(feed.all.any { "drm" in it.genres })
+        assertEquals(feed.all.distinctBy { it.subjectId }, feed.all)
+        assertEquals(feed.all.take(feed.releases.size), feed.releases)
+        for (rail in listOf(feed.picks, feed.releases, feed.all)) {
+            assertEquals(rail.map { it.releaseDate }.sortedDescending(), rail.map { it.releaseDate })
             assertTrue(rail.any { it.isSeries })
             assertTrue(rail.any { !it.isSeries })
             assertTrue(rail.all { ProviderCatalog.watchPage(it.subjectId) != null })

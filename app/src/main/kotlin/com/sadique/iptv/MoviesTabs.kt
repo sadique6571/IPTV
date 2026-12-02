@@ -2,10 +2,8 @@ package com.sadique.iptv
 
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import java.io.IOException
 
 /**
  * Movies tabs (v2.0.35): the Netflix-style navigation — Home /
@@ -26,11 +24,11 @@ internal enum class MoviesTab(val label: String) {
     DOWNLOADS("Downloads"),
 }
 
-/** Genres for the Genres tab (MovieBox catalogue filter values). */
-internal val MOVIE_GENRES = listOf(
-    "Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary",
-    "Drama", "Family", "Fantasy", "Horror", "Mystery", "Romance",
-    "Sci-Fi", "Thriller", "War",
+private val catalogGenres = linkedMapOf(
+    "Action" to "act", "Animation" to "ani", "Comedy" to "cmy", "Crime" to "crm",
+    "Documentary" to "doc", "Drama" to "drm", "Family" to "fml", "Fantasy" to "fnt",
+    "History" to "hst", "Horror" to "hrr", "Music" to "msc", "Reality" to "rly",
+    "Romance" to "rma", "Sci-Fi" to "scf", "Sports" to "spt", "Thriller" to "trl", "War" to "war",
 )
 
 /** Builds the tab chip row (mobile only, once, in buildMoviesView).
@@ -88,17 +86,10 @@ internal fun MainActivity.renderCurrentMoviesTab() {
         renderMoviesSeeAll(seeAll)
     } else when (moviesTab) {
         MoviesTab.HOME -> renderMoviesHome()
-        MoviesTab.MOVIES -> renderMoviesFeedTab(
-            "Movies", browseFeeds[MoviesTab.MOVIES].orEmpty(), "Abhi koi nayi movie nahi mili.", true,
-        )
-        MoviesTab.SHOWS -> renderMoviesFeedTab(
-            "TV Shows", browseFeeds[MoviesTab.SHOWS].orEmpty(), "Abhi koi series nahi mili.", true,
-        )
+        MoviesTab.MOVIES -> renderCatalogGrid("Movies", movieCatalog.filterNot { it.isSeries })
+        MoviesTab.SHOWS -> renderCatalogGrid("TV Shows", movieCatalog.filter { it.isSeries })
         MoviesTab.GENRES -> renderMoviesGenres()
-        MoviesTab.MY_LIST -> renderMoviesFeedTab(
-            "My List", movieStore.favoritesList(),
-            "Abhi koi Fav Movie nahi hai — movie khol kar ♥ dabayein.", false,
-        )
+        MoviesTab.MY_LIST -> renderMyList()
         MoviesTab.DOWNLOADS -> renderDownloads()
     }
     // v2.0.25: the mini player goes wide on an empty Home and
@@ -108,23 +99,18 @@ internal fun MainActivity.renderCurrentMoviesTab() {
     if (previous != null && moviesListPane.isShown) restoreMovieBrowseFocus(previous)
 }
 
-/** A tab that is one vertical list of movie rows (Movies / TV Shows /
- * My List). Feed-backed tabs kick off the one-time feed load when it
- * has not arrived yet; the feed re-renders this tab on arrival. */
-internal fun MainActivity.renderMoviesFeedTab(
-    title: String,
-    movies: List<MovieBox.Movie>,
-    emptyText: String,
-    feedBacked: Boolean,
-) {
-    if (feedBacked) loadBrowseFeed(moviesTab)
+private fun MainActivity.renderCatalogGrid(title: String, movies: List<MovieBox.Movie>) {
     movieResults.removeAllViews()
-    val loading = feedBacked && moviesTab !in browseFeeds
-    movieStatus.text = when {
-        loading -> "$title load ho rahi hain…"
-        movies.isEmpty() -> emptyText
-        else -> "$title — ${movies.size} movies"
-    }
+    if (!movieFeedLoaded) loadMovieFeed()
+    movieStatus.text = if (movieFeedLoaded) "$title · ${movies.size}" else "Loading $title…"
+    if (movies.isNotEmpty()) addMovieGrid(movies, moviesTabRow.findViewWithTag(moviesTab))
+    linkMoviesTabFocus()
+}
+
+private fun MainActivity.renderMyList() {
+    movieResults.removeAllViews()
+    val movies = movieStore.favoritesList()
+    movieStatus.text = if (movies.isEmpty()) "Abhi koi Fav Movie nahi hai — movie khol kar ♥ dabayein." else "My List · ${movies.size}"
     if (movies.isEmpty()) {
         linkMoviesTabFocus()
         return
@@ -144,139 +130,47 @@ internal fun MainActivity.renderMoviesFeedTab(
     if (!isTv) movieResultsScroll.post { movieResultsScroll.scrollTo(0, 0) }
 }
 
-/** Genres tab: genre chips + the picked genre's movies (loaded from
- * the MovieBox catalogue filter, newest first). */
-internal fun MainActivity.renderMoviesGenres() {
+private fun MainActivity.renderMoviesGenres() {
     movieResults.removeAllViews()
-    movieStatus.text = "Genre chunein — us genre ki movies neeche aayengi."
-    movieGenreRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-    for (genre in MOVIE_GENRES) {
-        val chipView = chip(genre) {
+    if (!movieFeedLoaded) loadMovieFeed()
+    val available = catalogGenres.filterValues { code -> movieCatalog.any { code in it.genres } }
+    if (available.isEmpty()) {
+        movieStatus.text = if (movieFeedLoaded) "No genres available." else "Loading genres…"
+        linkMoviesTabFocus()
+        return
+    }
+    if (moviesGenre !in available) moviesGenre = available.keys.first()
+    val tabs = moviesTabRow.findViewWithTag<View>(MoviesTab.GENRES)
+    val genreRow = LinearLayout(this)
+    val chips = available.keys.map { genre ->
+        chip(genre) {
             if (moviesGenre != genre) {
                 moviesGenre = genre
-                markChipByTag(movieGenreRow, genre)
-                loadMoviesGenre(genre)
+                renderCurrentMoviesTab()
             }
+        }.apply {
+            compactMovieButton(this)
+            tag = genre
+            id = View.generateViewId()
+            isSelected = genre == moviesGenre
+            refreshFilterText(this)
+            nextFocusUpId = tabs.id
+            genreRow.addView(this, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
         }
-        compactMovieButton(chipView)
-        chipView.tag = genre
-        chipView.id = View.generateViewId()
-        chipView.isSelected = genre == moviesGenre
-        refreshFilterText(chipView)
-        chipView.nextFocusUpId = firstMoviesTabChipId()
-        movieGenreRow.addView(chipView, LinearLayout.LayoutParams(-2, -2).apply {
-            marginEnd = dp(8)
-        })
     }
-    val genreScroll = HorizontalScrollView(this).apply {
+    linkMovieStrip(chips)
+    movieResults.addView(HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false
-        overScrollMode = View.OVER_SCROLL_NEVER
         movieScroller(this)
-        addView(movieGenreRow)
-    }
-    movieResults.addView(genreScroll, LinearLayout.LayoutParams(-1, -2).apply {
-        bottomMargin = dp(8)
-    })
-    // Quick searches (moved here from the Movies home in v2.0.37 —
-    // the home's duplicate Home chip + shortcut row are gone): one
-    // tap runs a real MovieBox search for a popular term.
-    movieGenreQuickRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-    for (term in listOf("Marvel", "DC", "Bollywood", "Punjabi", "Action", "Comedy")) {
-        val quickChip = chip(term) { quickSearchMovie(term) }
-        compactMovieButton(quickChip)
-        quickChip.id = View.generateViewId()
-        movieGenreQuickRow.addView(quickChip, LinearLayout.LayoutParams(-2, -2).apply {
-            marginEnd = dp(8)
-        })
-    }
-    val quickScroll = HorizontalScrollView(this).apply {
-        isHorizontalScrollBarEnabled = false
-        overScrollMode = View.OVER_SCROLL_NEVER
-        movieScroller(this)
-        addView(movieGenreQuickRow)
-    }
-    movieResults.addView(quickScroll, LinearLayout.LayoutParams(-1, -2).apply {
-        bottomMargin = dp(8)
-    })
-    // Wire the vertical chain NOW, not only after the genre results
-    // load (v2.0.28): the quick chips had no ids, so the genre
-    // chips' DOWN link was NO_ID and D-pad DOWN relied on geometry
-    // across the scrollers — the pointer went nowhere. Genre chips
-    // go DOWN to the first quick chip; quick chips go UP to the
-    // selected genre chip.
-    val firstQuickId = movieGenreQuickRow.getChildAt(0)?.id ?: View.NO_ID
-    val selectedGenreChip = (0 until movieGenreRow.childCount)
-        .mapNotNull { movieGenreRow.getChildAt(it) as? Button }
-        .firstOrNull { it.isSelected }
-    for (i in 0 until movieGenreRow.childCount) {
-        movieGenreRow.getChildAt(i)?.nextFocusDownId = firstQuickId
-    }
-    for (i in 0 until movieGenreQuickRow.childCount) {
-        movieGenreQuickRow.getChildAt(i)?.nextFocusUpId =
-            selectedGenreChip?.id ?: View.NO_ID
-    }
-    movieGenreResults = column()
-    movieResults.addView(movieGenreResults, LinearLayout.LayoutParams(-1, -2))
-    loadMoviesGenre(moviesGenre)
+        addView(genreRow)
+    }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+    val selected = chips.first { it.isSelected }
+    val movies = movieCatalog.filter { available.getValue(moviesGenre) in it.genres }
+    movieStatus.text = "$moviesGenre · ${movies.size}"
+    val grid = addMovieGrid(movies, selected)
+    for (chip in chips) chip.nextFocusDownId = grid.getChildAt(0).id
     linkMoviesTabFocus()
-}
-
-/** Loads one genre's movies; stale results (genre changed, tab left)
- * are dropped by the request counter. */
-internal fun MainActivity.loadMoviesGenre(genre: String) {
-    val request = ++moviesGenreRequest
-    movieGenreResults.removeAllViews()
-    movieProgress.visibility = View.VISIBLE
-    imports.execute {
-        try {
-            val movies = movieBox.moviesByGenre(genre)
-            runOnUiThread {
-                if (isDestroyed || request != moviesGenreRequest) return@runOnUiThread
-                if (moviesTab != MoviesTab.GENRES || moviesSeeAll != null) return@runOnUiThread
-                movieProgress.visibility = View.GONE
-                if (movies.isEmpty()) {
-                    movieStatus.text = "$genre mein koi movie nahi mili."
-                    return@runOnUiThread
-                }
-                movieStatus.text = "$genre — ${movies.size} movies"
-                val rows = mutableListOf<View>()
-                for ((index, movie) in movies.withIndex()) {
-                    val row = movieRow(movie, backgroundLoad = index >= 6)
-                    rows += row
-                    movieGenreResults.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
-                        topMargin = dp(4)
-                        bottomMargin = dp(4)
-                    })
-                }
-                linkMovieRowActions(rows)
-                // UP/DOWN across the genre + quick chips is wired
-                // explicitly — geometry alone is unreliable across
-                // the scrollers. Chain: genre chips -> quick chips
-                // -> first result row.
-                val firstQuickId = movieGenreQuickRow.getChildAt(0)?.id ?: View.NO_ID
-                val firstRowId = rows.firstOrNull()?.id ?: View.NO_ID
-                for (i in 0 until movieGenreRow.childCount) {
-                    movieGenreRow.getChildAt(i)?.nextFocusDownId = firstQuickId
-                }
-                val selectedChip = (0 until movieGenreRow.childCount)
-                    .mapNotNull { movieGenreRow.getChildAt(it) as? Button }
-                    .firstOrNull { it.isSelected }
-                for (i in 0 until movieGenreQuickRow.childCount) {
-                    val quickChip = movieGenreQuickRow.getChildAt(i)
-                    quickChip?.nextFocusUpId = selectedChip?.id ?: View.NO_ID
-                    quickChip?.nextFocusDownId = firstRowId
-                }
-                rows.firstOrNull()?.nextFocusUpId = firstQuickId
-            }
-        } catch (error: IOException) {
-            runOnUiThread {
-                if (isDestroyed || request != moviesGenreRequest) return@runOnUiThread
-                if (moviesTab != MoviesTab.GENRES || moviesSeeAll != null) return@runOnUiThread
-                movieProgress.visibility = View.GONE
-                movieStatus.text = "$genre load nahi ho saka: ${error.message}"
-            }
-        }
-    }
+    tabs.nextFocusDownId = selected.id
 }
 
 /** Id of the first tab button (Home) — the back-link target of the

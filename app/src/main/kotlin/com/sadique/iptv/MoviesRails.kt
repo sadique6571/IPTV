@@ -9,7 +9,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * Horizontal poster rails (v2.0.35) + the See All full-list screen.
+ * Home poster rails and their See All grid.
  * D-pad LEFT/RIGHT moves between cards on TV (the scroller follows the
  * focused card); touch scrolls on phones. A See All list sits on top
  * of the current tab — Back returns to the tab (see onBackPressed).
@@ -30,7 +30,8 @@ internal fun MainActivity.buildMoviesRail(title: String, movies: List<MovieBox.M
     val seeAll = button("See All", R.drawable.ic_chevron_right, iconEnd = true) { showMoviesSeeAll(title, movies) }
     compactMovieButton(seeAll)
     seeAll.tag = "seeAll:$title"
-    header.addView(seeAll)
+    if (isTv) seeAll.minimumHeight = dp(27)
+    header.addView(seeAll, LinearLayout.LayoutParams(-2, if (isTv) dp(28) else -2))
     rail.addView(header)
     val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     // Only the cards visible at first load eagerly — the rest of the
@@ -39,7 +40,7 @@ internal fun MainActivity.buildMoviesRail(title: String, movies: List<MovieBox.M
     val eagerCount = if (isTv) 8 else 4
     for ((index, movie) in movies.withIndex()) {
         row.addView(posterCard(movie, backgroundLoad = index >= eagerCount).apply { tag = "poster:$title:${movie.subjectId}" }, LinearLayout.LayoutParams(-2, -2).apply {
-            marginEnd = dp(12)
+            marginEnd = dp(POSTER_GAP_DP)
         })
     }
     if (isTv) {
@@ -56,42 +57,52 @@ internal fun MainActivity.buildMoviesRail(title: String, movies: List<MovieBox.M
     return rail
 }
 
-/** Poster card: 2:3 poster + title + year (and a HINDI note for
- * Hindi-dubbed titles). Tapping opens the details pane. */
-internal fun MainActivity.posterCard(movie: MovieBox.Movie, backgroundLoad: Boolean = false): View {
-    val cardWidth = dp(if (isTv) 122 else 128)
-    val posterHeight = dp(if (isTv) 147 else 180)
+/** Shared discovery card. OK opens details and a long press toggles the favorite. */
+internal fun MainActivity.posterCard(movie: MovieBox.Movie, backgroundLoad: Boolean = false,
+    deferPoster: ((() -> Unit) -> Unit)? = null): View {
+    val cardWidth = dp(POSTER_WIDTH_DP)
+    val posterHeight = dp(POSTER_HEIGHT_DP)
     val card = column().apply {
         contentDescription = listOf(movie.title, movie.year).filter { it.isNotBlank() }.joinToString(", ")
         id = View.generateViewId()
         isFocusable = true
         isClickable = true
         tag = "poster:${movie.subjectId}"
-        setPadding(dp(4), dp(4), dp(4), dp(4))
+        val inset = dp(POSTER_PADDING_DP)
+        setPadding(inset, inset, inset, inset)
         background = rowBackground(false)
         if (!isTv) setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
         setOnClickListener {
             rememberMovieBrowsePosition(this)
             openMovieDetails(movie)
         }
+        setOnLongClickListener {
+            val added = movieStore.toggleFavorite(movie)
+            toast(if (added) "Fav Movies mein add ho gayi." else "Fav Movies se nikal di.")
+            renderCurrentMoviesTab()
+            true
+        }
     }
     card.addView(
-        posterTile(movie.posterUrl, movie.title, backgroundLoad, movie.subjectId, movie.isSeries, movie.year),
+        posterTile(movie.posterUrl, movie.title, backgroundLoad, movie.subjectId, movie.isSeries, movie.year,
+            imageSize = posterHeight, fitPoster = true, deferLoad = deferPoster),
         LinearLayout.LayoutParams(cardWidth, posterHeight),
     )
     card.addView(TextView(this).apply {
         text = movie.title
+        includeFontPadding = false
         textSize = 12f
         setTypeface(null, Typeface.BOLD)
         setTextColor(textColor)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
-    }, LinearLayout.LayoutParams(cardWidth, -2).apply { topMargin = dp(6) })
-    val yearText = movie.year + if (movie.isHindi) " · HINDI" else ""
+    }, LinearLayout.LayoutParams(cardWidth, -2).apply { topMargin = dp(2) })
+    val yearText = listOf(movie.year, "Hindi".takeIf { movie.isHindi }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
     if (yearText.isNotEmpty()) {
         card.addView(TextView(this).apply {
             text = yearText
-            textSize = 12f
+            includeFontPadding = false
+            textSize = 11f
             setTextColor(muted2)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -100,7 +111,7 @@ internal fun MainActivity.posterCard(movie: MovieBox.Movie, backgroundLoad: Bool
     return card
 }
 
-/** Opens a rail's full list (vertical rows, like search results). */
+/** Open the full rail as a grid. Back restores focus to its See All button. */
 internal fun MainActivity.showMoviesSeeAll(title: String, movies: List<MovieBox.Movie>) {
     moviesSeeAll = MoviesSeeAll(title, movies)
     renderCurrentMoviesTab()
@@ -109,18 +120,8 @@ internal fun MainActivity.showMoviesSeeAll(title: String, movies: List<MovieBox.
 
 internal fun MainActivity.renderMoviesSeeAll(seeAll: MoviesSeeAll) {
     movieResults.removeAllViews()
-    movieStatus.text = "${seeAll.title} — ${seeAll.movies.size} movies"
-    val rows = mutableListOf<View>()
-    for ((index, movie) in seeAll.movies.withIndex()) {
-        val row = movieRow(movie, backgroundLoad = index >= 6)
-        rows += row
-        movieResults.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = dp(4)
-            bottomMargin = dp(4)
-        })
-    }
-    linkMovieRowActions(rows)
-    setFirstContentBackLink(rows.firstOrNull())
+    movieStatus.text = "${seeAll.title} — ${seeAll.movies.size}"
+    addMovieGrid(seeAll.movies, moviesTabRow.findViewWithTag(moviesTab))
     linkMoviesTabFocus()
     if (!isTv) movieResultsScroll.post { movieResultsScroll.scrollTo(0, 0) }
 }

@@ -61,6 +61,7 @@ internal class MovieBox(context: Context) {
         val isHindi: Boolean = false,
         val isSeries: Boolean = false,
         val releaseDate: String = "",
+        val genres: Set<String> = emptySet(),
     )
 
     /** One season of a series, with its episodes (titles when the API gives them). */

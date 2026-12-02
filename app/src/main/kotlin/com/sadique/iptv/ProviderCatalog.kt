@@ -12,8 +12,10 @@ import java.util.Locale
 
 /** Public JustWatch discovery metadata, limited to the Netflix and Prime Video catalogs in Pakistan. */
 internal class ProviderCatalog(private val context: Context) {
-    data class Feed(val picks: List<MovieBox.Movie>, val releases: List<MovieBox.Movie>)
-    private val prefs = context.getSharedPreferences("provider_catalog_pk", Context.MODE_PRIVATE)
+    data class Feed(val picks: List<MovieBox.Movie>, val releases: List<MovieBox.Movie>, val all: List<MovieBox.Movie>)
+    private val prefs = context.getSharedPreferences("provider_catalog_pk_hindi_v1", Context.MODE_PRIVATE)
+
+    private val languages = CatalogLanguage(context)
 
     fun saved(): Feed {
         val cached = prefs.getString("feed", null)
@@ -25,39 +27,46 @@ internal class ProviderCatalog(private val context: Context) {
         if (System.currentTimeMillis() - prefs.getLong("updated", 0) in 0 until 86_400_000L) return null
         val query = context.assets.open("discovery/provider-catalog.graphql").bufferedReader().use { it.readText() }
         val data = request(query)
-        val sections = listOf("netflixPicks", "primePicks", "netflixNew", "primeNew")
-        if (sections.any { prefix -> listOf("Movie", "Show").any { kind -> nodes(data.optJSONObject(prefix + kind)).isEmpty() } }) return null
-        val feed = parse(data)
-        if (feed.picks.isEmpty() || feed.releases.isEmpty()) return null
+        val sections = listOf("netflixPicks", "primePicks", "netflixNew", "primeNew", "hindiAudio")
+        if (sections.any { prefix -> listOf("Movie", "Show").any { kind ->
+                data.optJSONObject(prefix + kind)?.optJSONArray("edges").let { it == null || it.length() == 0 }
+            } }) return null
+        val feed = parse(data, verifyNew = true)
+        if (feed.picks.isEmpty() || feed.releases.isEmpty() || feed.all.none { it.isSeries } || feed.all.all { it.isSeries }) return null
         prefs.edit().putString("feed", data.toString()).putLong("updated", System.currentTimeMillis()).apply()
         return feed
     }
 
-    private fun parse(data: JSONObject): Feed {
+    private fun parse(data: JSONObject, verifyNew: Boolean = false): Feed {
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        fun section(key: String) = nodes(data.optJSONObject(key)).filter {
-            it.releaseDate.isNotEmpty() && it.releaseDate <= today
-        }
-        fun alternate(a: List<MovieBox.Movie>, b: List<MovieBox.Movie>) = buildList {
-            for (i in 0 until maxOf(a.size, b.size)) {
-                a.getOrNull(i)?.let(::add)
-                b.getOrNull(i)?.let(::add)
+        val checked = mutableSetOf<String>()
+        fun section(key: String): List<MovieBox.Movie> {
+            val providers = when {
+                key.startsWith("netflix") -> setOf("nfx")
+                key.startsWith("prime") -> setOf("prv")
+                else -> setOf("nfx", "prv")
             }
-        }.distinctBy { it.subjectId }
-        fun mix(key: String, newest: Boolean): List<MovieBox.Movie> {
-            fun byType(kind: String): List<MovieBox.Movie> {
-                val list = section(key + kind)
-                return if (newest) list.sortedByDescending { it.releaseDate } else list
-            }
-            return alternate(byType("Movie"), byType("Show"))
+            return nodes(data.optJSONObject(key)) { node, content ->
+                val offers = node.optJSONArray("offers") ?: return@nodes false
+                val subscriptions = (0 until offers.length()).mapNotNull { offers.optJSONObject(it) }.filter {
+                    it.optJSONObject("package")?.optString("shortName") in providers && it.optString("monetizationType") == "FLATRATE"
+                }
+                subscriptions.isNotEmpty() && (subscriptions.any { offer ->
+                    val audio = offer.optJSONArray("audioLanguages")
+                    audio != null && (0 until audio.length()).any { audio.optString(it) == "hi" }
+                } || (providers.size == 1 && languages.isHindiOriginal(node, content, verifyNew, checked)))
+            }.filter { datePattern.matches(it.releaseDate) && it.releaseDate <= today }
         }
-        val regional = alternate(mix("netflixRegional", false), mix("primeRegional", false))
-        val popular = alternate(mix("netflixPicks", false), mix("primePicks", false))
-        val picks = alternate(regional, popular).take(22)
-        val ids = picks.mapTo(HashSet()) { it.subjectId }
-        val fresh = alternate(mix("netflixNew", true), mix("primeNew", true))
-            .filter { it.subjectId !in ids }.take(24)
-        return Feed(picks, fresh)
+        fun pool(group: String) = listOf("netflix", "prime").flatMap { provider ->
+            listOf("Movie", "Show").flatMap { kind -> section(provider + group + kind) }
+        }.distinctBy { it.subjectId }.sortedWith(newestFirst)
+        val fresh = pool("New")
+        val popular = (pool("Picks") + section("hindiAudioMovie") + section("hindiAudioShow"))
+            .distinctBy { it.subjectId }.sortedWith(newestFirst)
+        val all = (fresh + popular).distinctBy { it.subjectId }.sortedWith(newestFirst)
+        val releases = all.take(24)
+        val releaseIds = releases.mapTo(HashSet()) { it.subjectId }
+        return Feed(popular.filterNot { it.subjectId in releaseIds }.take(22), releases, all)
     }
 
     /** Only reuse artwork for the exact title and type. Ambiguous remakes need a year. */
@@ -76,7 +85,7 @@ internal class ProviderCatalog(private val context: Context) {
             (year.isBlank() || it.year == year) }.distinctBy { it.subjectId }.singleOrNull()?.posterUrl
     }
 
-    private fun nodes(connection: JSONObject?): List<MovieBox.Movie> {
+    private fun nodes(connection: JSONObject?, eligible: ((JSONObject, JSONObject) -> Boolean)? = null): List<MovieBox.Movie> {
         val edges = connection?.optJSONArray("edges") ?: return emptyList()
         return buildList {
             for (i in 0 until edges.length()) {
@@ -86,12 +95,14 @@ internal class ProviderCatalog(private val context: Context) {
                 val title = c.optString("title")
                 if (!validPath.matches(path) || title.isBlank() || MovieBox.blockedCatalogTitle(title)) continue
                 val genres = c.optJSONArray("genres") ?: JSONArray()
-                if ((0 until genres.length()).any { genres.optJSONObject(it)?.optString("shortName") in blockedGenres }) continue
+                val genreCodes = (0 until genres.length()).mapNotNull { genres.optJSONObject(it)?.optString("shortName") }.toSet()
+                if (genreCodes.any { it in blockedGenres } || eligible?.invoke(node, c) == false) continue
                 val image = c.optString("posterUrl").takeIf { it.startsWith("/poster/") }
                     ?.replace("{profile}", "s332")?.replace("{format}", "webp")
                 add(MovieBox.Movie("jw:$path", title, c.optString("originalReleaseYear"),
                     image?.let { "https://images.justwatch.com$it" }.orEmpty(),
-                    isSeries = node.optString("objectType") == "SHOW", releaseDate = c.optString("originalReleaseDate")))
+                    isHindi = eligible != null, isSeries = node.optString("objectType") == "SHOW",
+                    releaseDate = c.optString("originalReleaseDate"), genres = genreCodes))
             }
         }
     }
@@ -101,7 +112,7 @@ internal class ProviderCatalog(private val context: Context) {
         try {
             conn.requestMethod = "POST"
             conn.connectTimeout = 4500
-            conn.readTimeout = 7000
+            conn.readTimeout = 12000
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
             conn.outputStream.use { it.write(JSONObject().put("query", query).put("variables", variables).toString().toByteArray()) }
@@ -114,6 +125,8 @@ internal class ProviderCatalog(private val context: Context) {
     }
 
     companion object {
+        private val newestFirst = compareByDescending<MovieBox.Movie> { it.releaseDate }.thenBy { it.title }.thenBy { it.subjectId }
+        private val datePattern = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
         private val validPath = Regex("/pk/(movie|tv-show)/[a-zA-Z0-9_%.-]+")
         private val blockedGenres = setOf("adult", "erotic", "xxx")
         fun watchPage(id: String): String? = id.removePrefix("jw:").takeIf { id.startsWith("jw:") && validPath.matches(it) }
