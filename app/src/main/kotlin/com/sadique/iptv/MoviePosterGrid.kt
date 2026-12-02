@@ -77,7 +77,7 @@ internal class MoviePosterGrid(private val activity: MainActivity, private val a
 
 internal fun MainActivity.addMovieGrid(movies: List<MovieBox.Movie>, above: View): MoviePosterGrid {
     val grid = MoviePosterGrid(this, above)
-    movies.forEach(grid::addPoster)
+    for (movie in movies) grid.addPoster(movie)
     movieResults.addView(grid, android.widget.LinearLayout.LayoutParams(-1, -2))
     return grid
 }
