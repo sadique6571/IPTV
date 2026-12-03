@@ -249,7 +249,7 @@ class MainActivity : Activity() {
         }
     }
     internal var cricketEvents = emptyList<Channel>()
-    internal var tamashaChannels = emptyList<Channel>()
+    internal var tamashaLogoOverrides: Map<String, String> = emptyMap()
     internal var verifiedChannels = emptyList<Channel>()
     internal var playbackRequest = 0
     // YouTube live (yt-live:) tracking: the token to re-resolve when the
@@ -593,7 +593,7 @@ class MainActivity : Activity() {
         channelSearchInput = buildChannelSearchInput()
         val channelSearchRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         channelSearchRow.addView(channelSearchInput, LinearLayout.LayoutParams(0, -2, 1f))
-        val filters = listOf("All", "Favs", "General", "Islamic", "Kids", "News", "Sports", CricketEvents.category, "Tamasha", "Recent", "M3U")
+        val filters = listOf("All", "Favs", "General", "Islamic", "Kids", "News", "Sports", CricketEvents.category, "Recent", "M3U")
         if (isTv) {
             categoryButton = button("All ▾") {
                 showChannelCategories(channelSearchRow, filters)
@@ -1458,13 +1458,9 @@ class MainActivity : Activity() {
             val loaded = try { catalog.get() } catch (_: java.util.concurrent.ExecutionException) {
                 emptyList<Channel>() to emptyList<Channel>()
             } catch (_: InterruptedException) { return@execute }
-            val bundledTamasha = assets.open("tamasha-channels.json").use {
-                TamashaChannels.parse(Playlist.read(it), (loaded.first + loaded.second).mapTo(HashSet()) { channel -> channel.name })
-            }
             runOnUiThread {
                 if (isDestroyed || isFinishing) return@runOnUiThread
                 cricketEvents = bundledEvents
-                tamashaChannels = bundledTamasha
                 verifiedChannels = loaded.first
                 imported = loaded.second
                 populate()
@@ -1474,6 +1470,20 @@ class MainActivity : Activity() {
                     else store.lastChannel?.let { last ->
                         play((verifiedChannels + imported).firstOrNull { it.key == last.key } ?: last)
                     }
+                }
+            }
+            // Best-effort artwork refresh; the channel list is already visible
+            // and retains its bundled logos if Tamasha is unreachable.
+            imports.execute {
+                val logos = runCatching { Tamasha.fetchChannelLogos() }.getOrDefault(emptyMap())
+                if (logos.isEmpty()) return@execute
+                runOnUiThread {
+                    if (isDestroyed || isFinishing) return@runOnUiThread
+                    tamashaLogoOverrides = logos
+                    verifiedChannels = verifiedChannels.map { channel ->
+                        logos[channel.tamashaSlug]?.let { channel.copy(logo = it) } ?: channel
+                    }
+                    populate(preserveScroll = true)
                 }
             }
         }

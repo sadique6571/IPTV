@@ -39,6 +39,27 @@ internal object Tamasha {
         return data.getString("token").also { check(it.isNotBlank()); guestToken = it }
     }
 
+    private fun authorizedPost(endpoint: String, type: String, body: String): JSONObject {
+        val firstToken = token()
+        val first = post(endpoint, type, body, firstToken)
+        val result = if (first.first == 401) post(endpoint, type, body, token(firstToken)) else first
+        check(result.first == 200) { "Tamasha HTTP ${result.first}" }
+        return result.second
+    }
+
+    private fun decrypt(envelope: JSONObject): JSONObject {
+        val hex = envelope.getString("eData")
+        require(hex.length % 2 == 0 && hex.isNotBlank())
+        val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(
+            Cipher.DECRYPT_MODE,
+            SecretKeySpec("pplfe775xvye8j81elpo9b14d9c09098".toByteArray(), "AES"),
+            IvParameterSpec("fpmjlrbhpljoennm".toByteArray()),
+        )
+        val bytes = ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+        return JSONObject(String(cipher.doFinal(bytes), Charsets.UTF_8))
+    }
+
     private fun collectUrls(node: Any?, urls: MutableList<String>) {
         when (node) {
             is JSONObject -> node.keys().forEach { collectUrls(node.opt(it), urls) }
@@ -54,20 +75,31 @@ internal object Tamasha {
         val body = fields.entries.joinToString("") { (key, value) ->
             "--$boundary\r\nContent-Disposition: form-data; name=\"$key\"\r\n\r\n$value\r\n"
         } + "--$boundary--\r\n"
-        fun request(t: String) = post("web/get-channel-url", "multipart/form-data; boundary=$boundary", body, t)
-        val firstToken = token()
-        val first = request(firstToken)
-        val (status, envelope) = if (first.first == 401) request(token(firstToken)) else first
-        check(status == 200)
-        val hex = envelope.getString("eData")
-        require(hex.length % 2 == 0)
-        val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
-        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec("pplfe775xvye8j81elpo9b14d9c09098".toByteArray(), "AES"), IvParameterSpec("fpmjlrbhpljoennm".toByteArray()))
-        val bytes = ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
-        val payload = JSONObject(String(cipher.doFinal(bytes), Charsets.UTF_8))
+        val envelope = authorizedPost("web/get-channel-url", "multipart/form-data; boundary=$boundary", body)
+        val payload = decrypt(envelope)
         check(payload.optString("status").equals("SUCCESS", ignoreCase = true))
         val urls = mutableListOf<String>()
         collectUrls(payload, urls)
         return urls.firstOrNull { "wmsAuthSign" in it } ?: urls.first()
+    }
+
+    /** Fetches Tamasha's channel-logo map without blocking the catalog UI. */
+    fun fetchChannelLogos(): Map<String, String> {
+        val envelope = authorizedPost("web/all-channels", "application/json", "{}")
+        val payload = if (envelope.has("eData")) decrypt(envelope) else envelope
+        val nested = payload.optJSONObject("data") ?: payload
+        val rows = payload.optJSONArray("channels") ?: nested.optJSONArray("channels") ?: return emptyMap()
+        val logos = LinkedHashMap<String, String>()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            val slug = row.optString("channelSlug").ifBlank { row.optString("slug") }
+            if (slug.isBlank()) continue
+            val address = sequenceOf("logo", "thumbnail", "poster")
+                .map { row.optString(it).trim() }
+                .firstOrNull { it.startsWith("https://") || it.startsWith("http://") }
+                ?: continue
+            logos[slug] = address
+        }
+        return logos
     }
 }

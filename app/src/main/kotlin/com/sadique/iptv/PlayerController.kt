@@ -83,6 +83,11 @@ internal class PlayerController(
     internal var bufferedQualityLabel: String? = null
         private set
     private var backupUrl: String? = null
+    private var backupMessage: String? = null
+    private var failAfterBackupFailure = false
+    private var backupAttempted = false
+    private var backupFailed = false
+    private var backupGeneration = 0
     private val bufferTimeout = Runnable {
         if (!isTimeShifting && player?.playbackState == Player.STATE_BUFFERING &&
             player?.playWhenReady == true
@@ -124,7 +129,12 @@ internal class PlayerController(
                         events.onLiveBufferChanged("Saved video ended. Select Go Live to reconnect.")
                     } else if (liveChannel) {
                         if (player?.playWhenReady == true) {
-                            if (!useBackup()) reconnectLive()
+                            if (!useBackup()) {
+                                if (failAfterBackupFailure && backupAttempted) {
+                                    backupFailed = true
+                                    events.onError("Tamasha aur fallback dono stream nahi chal rahe.")
+                                } else reconnectLive()
+                            }
                         } else {
                             nativeLiveError = true
                         }
@@ -259,7 +269,8 @@ internal class PlayerController(
     fun play(
         url: String, headers: Map<String, String> = emptyMap(), live: Boolean = false,
         backup: String? = null, subtitle: MediaItem.SubtitleConfiguration? = null,
-        liveQuality: String? = null,
+        liveQuality: String? = null, backupMessage: String? = null,
+        failAfterBackupFailure: Boolean = false, fallbackAlready: Boolean = false,
     ) {
         retryHandler.removeCallbacksAndMessages(null)
         stopTimeShift()
@@ -271,6 +282,11 @@ internal class PlayerController(
         liveChannel = live
         wantedLiveQuality = liveQuality
         backupUrl = backup
+        this.backupMessage = backupMessage
+        this.failAfterBackupFailure = failAfterBackupFailure
+        backupAttempted = fallbackAlready
+        backupFailed = false
+        backupGeneration++
         currentUrl = url
         retryCount = 0
         triedHlsFallback = false
@@ -636,12 +652,36 @@ internal class PlayerController(
         val active = player ?: return false
         retryHandler.removeCallbacksAndMessages(null)
         backupUrl = null
+        backupAttempted = true
         currentUrl = url
         triedHlsFallback = false
         // The fallback file gets its own full retry budget.
         retryCount = 0
         rateLimitRetries = 0
-        events.onError("Switching to backup feed…")
+        events.onError(backupMessage ?: "Switching to backup feed…")
+        if (url.startsWith("tamasha://")) {
+            val generation = ++backupGeneration
+            Thread {
+                val stream = runCatching { Tamasha.resolve(url.removePrefix("tamasha://")) }
+                retryHandler.post {
+                    if (player !== active || generation != backupGeneration) return@post
+                    stream.onSuccess { resolved ->
+                        currentUrl = resolved
+                        retryCount = 0
+                        rateLimitRetries = 0
+                        selectTrack(null)
+                        active.setMediaItem(mediaItemFor(resolved))
+                        active.prepare()
+                        active.playWhenReady = true
+                    }.onFailure {
+                        backupFailed = true
+                        events.onBuffering(false)
+                        events.onError("Tamasha stream aur purana link dono nahi chal rahe. Network check karein.")
+                    }
+                }
+            }.start()
+            return true
+        }
         selectTrack(null)
         active.setMediaItem(mediaItemFor(url))
         active.prepare()
@@ -707,6 +747,12 @@ internal class PlayerController(
             active.setMediaItem(mediaItemFor(url, forceHls = true))
             active.prepare()
             active.playWhenReady = true
+            return
+        }
+        if (liveChannel && backupFailed) return
+        if (liveChannel && backupAttempted && failAfterBackupFailure) {
+            backupFailed = true
+            events.onError("Tamasha stream aur fallback dono nahi chal rahe. Channel dobara try karein.")
             return
         }
         // Permanent HTTP errors (404/403 — the stream is gone from

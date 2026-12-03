@@ -20,7 +20,7 @@ internal object CricketEvents {
                 "icc-womens-champions-trophy-2027-schedule-reveal" -> "asset:logo_event_" + slug.replace('-', '_')
                 else -> row.optString("logo").takeIf { it.startsWith("https://") } ?: "asset:logo_event_cricket"
             }
-            Channel(name, category, "tamasha://$slug", logo = logo)
+            Channel(name, category, "tamasha://$slug", logo = logo, tamashaSlug = slug, tamashaPrimary = true)
         }.distinctBy { it.url }
     }
 

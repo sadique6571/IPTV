@@ -113,23 +113,50 @@ internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true) {
             val preferred = getSharedPreferences("iptv_live_quality", Context.MODE_PRIVATE)
                 .getString(channel.qualityPreferenceKey(), null)
             playerController?.setLiveCaptions(liveCaptions)
-            if (channel.url.startsWith("tamasha://")) {
+            if (channel.tamashaSlug.isNotBlank() && channel.tamashaPrimary) {
                 playerController?.stop()
                 val request = movieResumeRequest
                 Thread {
-                    val stream = runCatching { Tamasha.resolve(channel.url.removePrefix("tamasha://")) }
+                    val stream = runCatching { Tamasha.resolve(channel.tamashaSlug) }
                     runOnUiThread {
                         if (isDestroyed || stoppedForBackground || request != movieResumeRequest || selected?.key != channel.key) return@runOnUiThread
-                        stream.onSuccess { playerController?.play(it, live = true, liveQuality = preferred) }
+                        stream.onSuccess {
+                            playerController?.play(
+                                it, live = true, liveQuality = preferred,
+                                backup = channel.fallbackUrl.takeIf(String::isNotBlank),
+                                backupMessage = "Tamasha link nahi chala — purana link chala raha hoon",
+                                failAfterBackupFailure = true,
+                            )
+                        }
                             .onFailure {
-                                status.text = if (channel.group == CricketEvents.category)
-                                    "Event filhaal available nahi. Mumkin hai abhi live na hua ho."
-                                else "Tamasha stream filhaal available nahi. Network aur channel availability check karein."
+                                val fallback = channel.fallbackUrl.takeIf { it.isNotBlank() && !it.startsWith("tamasha://") }
+                                if (fallback != null) {
+                                    status.text = "Tamasha link nahi chala — purana link chala raha hoon"
+                                    playerController?.play(
+                                        fallback, live = true, liveQuality = preferred,
+                                        backupMessage = "Tamasha link nahi chala — purana link chala raha hoon",
+                                        failAfterBackupFailure = true,
+                                        fallbackAlready = true,
+                                    )
+                                } else {
+                                    status.text = if (channel.group == CricketEvents.category)
+                                        "Event filhaal available nahi. Mumkin hai abhi live na hua ho."
+                                    else "Tamasha aur fallback stream available nahi. Network aur channel availability check karein."
+                                }
                             }
                     }
                 }.start()
             } else {
-                playerController?.play(channel.url, live = true, backup = channelBackups[channel.key], liveQuality = preferred)
+                val tamashaBackup = channel.tamashaSlug.isNotBlank()
+                playerController?.play(
+                    channel.url, live = true,
+                    backup = if (tamashaBackup) channel.fallbackUrl.takeIf(String::isNotBlank) else channelBackups[channel.key],
+                    liveQuality = preferred,
+                    backupMessage = if (channel.tamashaSlug == "geo-entertainment-live")
+                        "Geo ka 720p link nahi chala — Tamasha stream try kar raha hoon"
+                    else "Tamasha link nahi chala — purana link chala raha hoon",
+                    failAfterBackupFailure = tamashaBackup,
+                )
             }
         }
     }

@@ -64,6 +64,10 @@ internal class ChannelStore(context: Context) {
                 url = parts[2],
                 web = parts.getOrNull(3) == "1",
                 logo = parts.getOrNull(4).orEmpty(),
+                tamashaSlug = parts.getOrNull(5).orEmpty(),
+                fallbackUrl = parts.getOrNull(6).orEmpty().ifBlank { TamashaChannels.fallback(parts.getOrNull(5).orEmpty()) },
+                tamashaPrimary = parts.getOrNull(7) == "1" ||
+                    (parts.getOrNull(5).orEmpty().isNotBlank() && TamashaChannels.isPrimary(parts.getOrNull(5).orEmpty())),
             )
         }
         set(value) {
@@ -77,6 +81,9 @@ internal class ChannelStore(context: Context) {
                     value.url,
                     if (value.web) "1" else "0",
                     value.logo,
+                    value.tamashaSlug,
+                    value.fallbackUrl,
+                    if (value.tamashaPrimary) "1" else "0",
                 ).joinToString("\u0001")
                 try { PrivateFiles.write(lastFile, raw) } catch (_: IOException) { return }
             }
@@ -88,7 +95,16 @@ internal class ChannelStore(context: Context) {
         if (recent.removeAll { it.url == retiredUrl }) saveFile(recentFile, recent)
         if (lastChannel?.url == retiredUrl) lastChannel = null
 
-        fun needsUpdate(channel: Channel?) = channel != null && legacyFeeds[channel.url] == channel.name
+        fun targetName(channel: Channel?): String? = channel?.let {
+            legacyFeeds[it.url] ?: it.url.takeIf { url -> url.startsWith("tamasha://") }
+                ?.removePrefix("tamasha://")?.let(TamashaChannels::canonicalName)
+        }
+        fun needsUpdate(channel: Channel?): Boolean {
+            val target = targetName(channel) ?: return false
+            val definition = TamashaChannels.requested.firstOrNull { it.name == target }
+            return channel?.name != target || channel.url.startsWith("tamasha://") ||
+                (definition != null && channel.tamashaSlug != definition.slug)
+        }
 
         if (favorites.any(::needsUpdate) || recent.any(::needsUpdate) || needsUpdate(lastChannel)) {
             val catalog = try {
@@ -99,7 +115,7 @@ internal class ChannelStore(context: Context) {
                 emptyMap()
             }
             fun replace(channel: Channel): Channel =
-                if (needsUpdate(channel)) catalog[channel.name] ?: channel else channel
+                if (needsUpdate(channel)) catalog[targetName(channel)] ?: channel else channel
 
             fun update(entries: MutableList<Channel>, file: File) {
                 val migrated = entries.map(::replace).distinctBy { it.key }
@@ -142,12 +158,13 @@ internal class ChannelStore(context: Context) {
     }
 
     companion object {
-        private val legacyFeeds = mapOf(
+        private val legacyFeeds = buildMap {
+            putAll(mapOf(
             "https://cdn4.mjunoon.tv:8087/streamtest/166M/chunks.m3u8" to "Green Entertainment",
             "https://cdn4.mjunoon.tv:8087/streamtest/146M/chunks.m3u8" to "24 News HD",
             "http://175.107.244.52:4456/play/a06o" to "Geo News",
             "https://cdn4.mjunoon.tv:8087/streamtest/131M/chunks.m3u8" to "8XM",
-            "http://124.109.47.101/hls/stream1.m3u8" to "aurLife HD",
+            "http://124.109.47.101/hls/stream1.m3u8" to "Aur Life HD",
             "https://jmp2.uk/stvp-IN46000140Q" to "NH BollyFlix",
             "https://samitaorigin.tangotv.in/PUNJABITV/SAMITAORIGIN/index.m3u8" to "Punjabi TV",
             "http://103.86.132.58:9981/stream/channelid/1808607399" to "Hum News HD",
@@ -157,7 +174,12 @@ internal class ChannelStore(context: Context) {
             "http://175.107.244.52:4456/play/a042" to "PTV Sports HD",
             "http://175.107.244.52:4456/play/a05v" to "Ten Sports Pakistan",
             "yt-live:@GeoNews/live" to "Geo News",
-        )
+            ))
+            TamashaChannels.requested.forEach { channel ->
+                put("tamasha://${channel.slug}", channel.name)
+                channel.oldUrl.takeIf { it.isNotBlank() }?.let { put(it, channel.name) }
+            }
+        }
         private const val MAX_RECENT = 20
         private const val KEY_LAST_CHANNEL = "last_channel"
         private const val KEY_VOLUME = "volume"

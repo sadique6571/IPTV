@@ -15,6 +15,7 @@ internal object Playlist {
     private val logo = Regex("""tvg-logo="([^"]*)"""", RegexOption.IGNORE_CASE)
     private val channelId = Regex("""tvg-id="[^"]*\.([A-Za-z]{2})(?:@[^"]*)?"""")
     private val languages = Regex("""tvg-language="([^"]*)"""", RegexOption.IGNORE_CASE)
+    private val tamashaId = Regex("""tvg-id="tamasha:([A-Za-z0-9-]+)""", RegexOption.IGNORE_CASE)
     private val videoId = Regex("[A-Za-z0-9_-]{11}")
     private val youtubeChannel = Regex("UC[A-Za-z0-9_-]{22}")
 
@@ -38,6 +39,7 @@ internal object Playlist {
         var region = ""
         var logoUrl = ""
         var languageTags = emptySet<String>()
+        var markerSlug = ""
         for (line in text.removePrefix("\uFEFF").lineSequence().map(String::trim)) {
             when {
                 line.startsWith("#EXT-X-") ->
@@ -51,6 +53,7 @@ internal object Playlist {
                     name = if (comma >= 0) line.substring(comma + 1).trim() else ""
                     val label = group.find(line)?.groupValues?.get(1).orEmpty()
                     logoUrl = logo.find(line)?.groupValues?.get(1).orEmpty().trim()
+                    markerSlug = tamashaId.find(line)?.groupValues?.get(1).orEmpty()
                     languageTags = languages.find(line)?.groupValues?.get(1).orEmpty()
                         .split(',', ';').mapNotNull { value ->
                             when (value.trim().lowercase(Locale.ROOT)) {
@@ -78,13 +81,20 @@ internal object Playlist {
                 }
                 line.isNotEmpty() && !line.startsWith("#") -> {
                     val uri = runCatching { base?.resolve(line) ?: URI.create(line) }.getOrNull()
+                    val slug = markerSlug.ifBlank { uri?.takeIf { it.scheme.equals("tamasha", true) }?.host.orEmpty() }
                     if (name.isNotEmpty() && uri != null && validStream(uri) && seen.add(name to uri.toString())) {
                         val embed = embedSource(uri)
-                        channels += Channel(name, category, embed ?: uri.toString(), embed != null, region, languageTags, logoUrl)
+                        channels += Channel(
+                            name, category, embed ?: uri.toString(), embed != null, region, languageTags, logoUrl,
+                            tamashaSlug = slug,
+                            fallbackUrl = TamashaChannels.fallback(slug),
+                            tamashaPrimary = slug.isNotBlank() && TamashaChannels.isPrimary(slug),
+                        )
                         if (channels.size == MAX_CHANNELS) break
                     }
                     name = ""
                     logoUrl = ""
+                    markerSlug = ""
                 }
             }
         }
@@ -93,8 +103,9 @@ internal object Playlist {
     }
 
     fun validStream(uri: URI): Boolean =
-        (uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) &&
-            uri.host != null && uri.userInfo == null
+        ((uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) && uri.host != null ||
+            uri.scheme.equals("tamasha", true) && uri.host?.matches(Regex("[A-Za-z0-9-]+")) == true) &&
+            uri.userInfo == null
 
     private fun embedSource(uri: URI): String? {
         val host = uri.host.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
@@ -134,7 +145,9 @@ internal object Playlist {
             val languages = channel.languages.joinToString(";")
             val logo = channel.logo.replace('"', ' ').trim()
             val logoPart = if (logo.isEmpty()) "" else " tvg-logo=\"$logo\""
-            appendLine("#EXTINF:-1 group-title=\"$group\" tvg-country=\"$country\" " +
+            val idPart = channel.tamashaSlug.takeIf { it.matches(Regex("[A-Za-z0-9-]+")) }
+                ?.let { " tvg-id=\"tamasha:$it\"" }.orEmpty()
+            appendLine("#EXTINF:-1 group-title=\"$group\" tvg-country=\"$country\"$idPart " +
                 "tvg-language=\"$languages\"$logoPart,${channel.name}")
             appendLine(serializedUrl(channel))
         }
