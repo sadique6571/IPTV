@@ -497,8 +497,12 @@ internal class MovieBox(context: Context) {
             val connection = URL(url).openConnection() as HttpURLConnection
             try {
                 connection.requestMethod = "GET"
-                connection.connectTimeout = 8000
-                connection.readTimeout = 15000
+                // Generous timeouts: this fetch is deferred (it runs on
+                // a background worker after playback starts), so a longer
+                // wait costs nothing — and it lets a slow caption fetch
+                // on a slow route succeed instead of timing out on retry.
+                connection.connectTimeout = 10000
+                connection.readTimeout = 30000
                 connection.setRequestProperty("User-Agent", USER_AGENT)
                 connection.setRequestProperty("Accept", "application/json")
                 connection.setRequestProperty(
