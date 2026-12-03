@@ -1,24 +1,25 @@
 package com.sadique.iptv
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class TamashaChannelsTest {
-    @Test fun addsOnlyUniqueNonPremiumTamashaChannelsAndKeepsIndianEntertainmentOut() {
-        val rows = """
-            [
-              {"name":"A Plus","slug":"a-plus-live","free":"1"},
-              {"name":"Set Entertainment","slug":"set-entertainment","free":"1"},
-              {"name":"Premium News","slug":"premium-news","free":"0"},
-              {"name":"BBC News","slug":"bbc-news","free":"1"}
-            ]
-        """.trimIndent()
+    @Test fun keepsRequestedThirtyChannelsInOrderAndPreservesGeoFallback() {
+        val channels = TamashaChannels.requested
 
-        val channels = TamashaChannels.parse(rows, setOf("A Plus"))
-
-        assertEquals(listOf("BBC News"), channels.map { it.name })
-        assertEquals("Tamasha", channels.single().group)
-        assertTrue(channels.single().url.endsWith("bbc-news"))
+        assertEquals(30, channels.size)
+        assertEquals(30, channels.map { it.slug }.distinct().size)
+        assertEquals("Green Entertainment", channels.first().name)
+        assertEquals("Geo Entertainment", channels[1].name)
+        assertEquals("A Plus", channels[5].name)
+        assertNotNull(TamashaChannels.definition("geo-entertainment-live"))
+        assertFalse(TamashaChannels.isPrimary("geo-entertainment-live"))
+        assertEquals("tamasha://geo-entertainment-live", TamashaChannels.fallback("geo-entertainment-live"))
+        assertEquals(
+            "http://175.107.244.52:4456/play/a06h/index.m3u8",
+            TamashaChannels.definition("geo-entertainment-live")?.oldUrl,
+        )
     }
 }
