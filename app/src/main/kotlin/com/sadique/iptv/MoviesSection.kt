@@ -538,23 +538,27 @@ internal fun MainActivity.searchMovies() {
                 isSeries = entry.isSeries,
             )
         }
-    fun publish(results: List<MovieBox.Movie>, finished: Boolean) = runOnUiThread {
-        if (isDestroyed || !moviesOpen || !movieResultsAreSearch || request != movieSearchRequest) return@runOnUiThread
-        if (finished || results.isNotEmpty()) movieProgress.visibility = View.GONE
-        if (results.isEmpty()) {
-            if (finished && movieSearchResults.isEmpty()) movieStatus.text = "Koi movie nahi mili — naam badal kar dobara try karein."
-            return@runOnUiThread
+    val matcher = MovieTitleSearch(query)
+    fun publish(results: List<MovieBox.Movie>, finished: Boolean) {
+        val ranked = matcher.rankForBrowse(results)
+        runOnUiThread {
+            if (isDestroyed || !moviesOpen || !movieResultsAreSearch || request != movieSearchRequest) return@runOnUiThread
+            if (finished || results.isNotEmpty()) movieProgress.visibility = View.GONE
+            if (results.isEmpty()) {
+                if (finished && movieSearchResults.isEmpty()) movieStatus.text = "Koi movie nahi mili — naam badal kar dobara try karein."
+                return@runOnUiThread
+            }
+            if (ranked == movieSearchResults) return@runOnUiThread
+            val first = movieSearchResults.isEmpty()
+            movieSearchResults = ranked
+            if (!moviesListPane.isShown) return@runOnUiThread
+            movieSearchFilters.visibility = View.VISIBLE
+            markChipByTag(movieSearchFilters, movieSearchFilter)
+            val focused = movieResults.findFocus()?.let(::movieBrowsePosition)
+            showMovieResults(moveFocus = first)
+            if (focused != null) restoreMovieBrowseFocus(focused)
+            updateMiniPlayerLayout()
         }
-        if (results == movieSearchResults) return@runOnUiThread
-        val first = movieSearchResults.isEmpty()
-        movieSearchResults = results
-        if (!moviesListPane.isShown) return@runOnUiThread
-        movieSearchFilters.visibility = View.VISIBLE
-        markChipByTag(movieSearchFilters, movieSearchFilter)
-        val focused = movieResults.findFocus()?.let(::movieBrowsePosition)
-        showMovieResults(moveFocus = first)
-        if (focused != null) restoreMovieBrowseFocus(focused)
-        updateMiniPlayerLayout()
     }
     movieSearchTask?.cancel(true)
     movieSearchTask = movieSearchWorker.submit {

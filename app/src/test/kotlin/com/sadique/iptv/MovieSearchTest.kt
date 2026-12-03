@@ -6,6 +6,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MovieSearchTest {
+    @Test fun browseListsRelevantHindiReleasesNewestFirst() {
+        val original = MovieBox.Movie("original", "The Body", "2026")
+        val older = MovieBox.Movie("older", "The Body [Hindi]", "2019", isHindi = true)
+        val newer = MovieBox.Movie("newer", "The Body Guard [Hindi]", "2025", isHindi = true)
+        val unrelated = MovieBox.Movie("unrelated", "A Different Film [Hindi]", "2026", isHindi = true)
+        val search = MovieTitleSearch("The Body")
+        assertEquals(listOf(newer, older, original, unrelated), search.rankForBrowse(listOf(original, older, newer, unrelated)))
+    }
+
     @Test fun prefersHindiForTheSameTitleButKeepsAnExactOriginalAboveRelatedTitles() {
         val original = MovieBox.Movie("original", "The Body [English]")
         val hindi = MovieBox.Movie("hindi", "The Body [Hindi]", isHindi = true)
