@@ -135,6 +135,7 @@ internal fun MainActivity.returnToChannelList() {
     if (channel != null && currentMatches.none { it.key == channel.key }) {
         query = ""
         filter = when {
+            channel.group == CricketEvents.category -> CricketEvents.category
             verifiedChannels.any { it.key == channel.key } -> "All"
             imported.any { it.key == channel.key } -> "M3U"
             else -> "Recent"
@@ -258,11 +259,12 @@ internal fun MainActivity.populate(preserveScroll: Boolean = false) {
         // Search is global: a query searches every bundled channel,
         // whatever category is showing — otherwise a search from the
         // News filter can never find a General channel like Express.
+        filter == CricketEvents.category -> cricketEvents
         query.isNotEmpty() -> (verifiedChannels + imported).distinctBy { it.key }
         filter == "M3U" -> imported
         filter == "Favs" -> store.favoritesList()
         filter == "Recent" -> store.recentList()
-        else -> verifiedChannels
+        else -> verifiedChannels.distinctBy { it.key }
     }
     // Categories match the M3U group-title — case-insensitive,
     // multi-group titles ("Animation;Kids") match every part. General
@@ -270,6 +272,7 @@ internal fun MainActivity.populate(preserveScroll: Boolean = false) {
     // (Entertainment, Movies, Music, Drama, Legislative…) lands
     // there, so every channel is reachable through some category.
     val matches = candidates.filter { channel ->
+        if (channel.group == CricketEvents.category && filter != CricketEvents.category) return@filter false
         val accepted = if (query.isNotEmpty()) true else when (filter) {
             "News" -> groupMatches(channel, "news")
             "Sports" -> groupMatches(channel, "sports", "cricket")
@@ -293,6 +296,7 @@ internal fun MainActivity.populate(preserveScroll: Boolean = false) {
         // Favorites/Recent keep their own order; imported playlists
         // keep theirs.
         if (filter == "Favs" || filter == "Recent" || filter == "M3U") filtered
+        else if (filter in listOf("General", "All", CricketEvents.category)) filtered
         else filtered.sortedWith(
             compareBy<Channel> { channelTier(it) }
                 .thenBy { pkEntTopRank[it.name] ?: Int.MAX_VALUE }
@@ -305,12 +309,13 @@ internal fun MainActivity.populate(preserveScroll: Boolean = false) {
                 },
         )
     }
-    currentMatches = when (getSharedPreferences("iptv_layout", Context.MODE_PRIVATE).getInt("channel_order", 0)) {
+    currentMatches = if (filter == CricketEvents.category) matches else when (getSharedPreferences("iptv_layout", Context.MODE_PRIVATE).getInt("channel_order", 0)) {
         1 -> matches.sortedBy { it.name.lowercase(Locale.ROOT) }
         2 -> matches.sortedByDescending { it.name.lowercase(Locale.ROOT) }
         else -> matches
     }
     val sourceName = when (filter) {
+        CricketEvents.category -> CricketEvents.category
         "M3U" -> playlistStore.active()?.name ?: "My playlist"
         "Favs" -> "Favorites"
         "Recent" -> "Recent"
@@ -418,12 +423,13 @@ internal fun MainActivity.channelRow(channel: Channel): View {
         background = shape(glassHi, glassHi)
     }
     tileView.addView(initial, FrameLayout.LayoutParams(-1, -1))
-    if (channel.logo.isNotEmpty()) {
+    val logoAddress = tamashaLogoOverrides[channel.tamashaSlug] ?: channel.logo
+    if (logoAddress.isNotEmpty()) {
         val logoView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
         tileView.addView(logoView, FrameLayout.LayoutParams(-1, -1))
-        LogoLoader.load(this, channel.logo, logoView)
+        LogoLoader.load(this, logoAddress, logoView)
     }
     row.addView(tileView, LinearLayout.LayoutParams(tileSize, tileSize))
     val texts = column()

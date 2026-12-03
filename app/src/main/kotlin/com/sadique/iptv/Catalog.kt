@@ -8,6 +8,9 @@ internal data class Channel(
     val country: String = "",
     val languages: Set<String> = emptySet(),
     val logo: String = "",
+    val tamashaSlug: String = "",
+    val fallbackUrl: String = "",
+    val tamashaPrimary: Boolean = false,
 ) {
     /** Stable identity for favorites / recent / last-channel lookups. */
     val key: String get() = name + "\u0000" + url

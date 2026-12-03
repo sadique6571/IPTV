@@ -103,7 +103,7 @@ private fun MainActivity.renderCatalogGrid(title: String, movies: List<MovieBox.
     movieResults.removeAllViews()
     if (!movieFeedLoaded) loadMovieFeed()
     movieStatus.text = if (movieFeedLoaded) "$title · ${movies.size}" else "Loading $title…"
-    if (movies.isNotEmpty()) addMovieGrid(movies, moviesTabRow.findViewWithTag(moviesTab))
+    if (movies.isNotEmpty()) addMovieGrid(movies.latestFirst(), moviesTabRow.findViewWithTag(moviesTab))
     linkMoviesTabFocus()
 }
 
@@ -165,7 +165,7 @@ private fun MainActivity.renderMoviesGenres() {
         addView(genreRow)
     }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
     val selected = chips.first { it.isSelected }
-    val movies = movieCatalog.filter { available.getValue(moviesGenre) in it.genres }
+    val movies = movieCatalog.filter { available.getValue(moviesGenre) in it.genres }.latestFirst()
     movieStatus.text = "$moviesGenre · ${movies.size}"
     val grid = addMovieGrid(movies, selected)
     for (chip in chips) chip.nextFocusDownId = grid.getChildAt(0).id
