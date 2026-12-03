@@ -196,7 +196,7 @@ internal class MovieBox(context: Context) {
 
     // ---- Public API (all blocking) ----
 
-    fun search(query: String, knownTitles: List<Movie>): List<Movie> {
+    fun search(query: String, knownTitles: List<Movie>, onFirstPage: ((List<Movie>) -> Unit)? = null): List<Movie> {
         val term = movieSearchTerm(query)
         val matcher = MovieTitleSearch(term)
         val knownMatches = knownTitles.filter { matcher.relevance(it.title) > 0 }
@@ -206,7 +206,11 @@ internal class MovieBox(context: Context) {
         // that fails contributes nothing; if every page fails and there
         // is no known match, the first error is thrown, as before.
         val (pages, pageError) = fetchAllParallel((1..3).map { page ->
-            { searchPage(term, page) }
+            {
+                val results = searchPage(term, page)
+                if (page == 1 && onFirstPage != null) onFirstPage(matcher.rank(results + knownMatches))
+                results
+            }
         })
         pages.filterNotNull().forEach { all += it }
         if (all.isEmpty() && knownMatches.isEmpty() && pageError != null) throw pageError
@@ -1245,6 +1249,7 @@ internal fun <T> fetchAllParallel(tasks: List<() -> T>): Pair<List<T?>, IOExcept
         } catch (_: CancellationException) {
             results += null
         } catch (e: InterruptedException) {
+            for (pending in futures) pending.cancel(true)
             Thread.currentThread().interrupt()
             throw IOException("Interrupted", e)
         }

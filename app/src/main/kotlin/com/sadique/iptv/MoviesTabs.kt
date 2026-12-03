@@ -67,6 +67,7 @@ internal fun MainActivity.selectMoviesTab(tab: MoviesTab) {
     movieResultsAreSearch = false
     if (isTv) movieResultsScroll.scrollTo(0, 0)
     movieSearchRequest++
+    movieSearchTask?.cancel(true)
     movieSearchFilters.visibility = View.GONE
     moviesReturnPosition = null
     moviesSeeAll = null
