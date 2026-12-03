@@ -56,13 +56,17 @@ internal fun MainActivity.renderMoviesHome() {
                     progress = (entry.progress * 100).toInt()
                     progressTintList = ColorStateList.valueOf(cyan)
                 }, LinearLayout.LayoutParams(cardWidth, dp(5)))
+                val actionLabel = entry.actionLabel
+                addView(label(actionLabel, 12, textColor), LinearLayout.LayoutParams(cardWidth, -2))
                 val remaining = when {
                     entry.durationMs > 0 -> "${formatTime(entry.remainingMs)} left"
-                    entry.isSeries && entry.positionMs == 0L -> "Up next"
-                    else -> formatTime(entry.positionMs)
+                    entry.positionMs > 0 -> formatTime(entry.positionMs)
+                    else -> ""
                 }
-                addView(label(listOf(entry.episodeLabel, remaining).filter { it.isNotEmpty() }.joinToString(" · "), 12, muted),
-                    LinearLayout.LayoutParams(cardWidth, -2))
+                if (remaining.isNotEmpty()) {
+                    addView(label(remaining, 12, muted), LinearLayout.LayoutParams(cardWidth, -2))
+                }
+                contentDescription = listOf(entry.title, actionLabel, remaining).filter { it.isNotEmpty() }.joinToString(", ")
             }
             posters += card
             val item = if (isTv && entry.isSeries) column().apply {

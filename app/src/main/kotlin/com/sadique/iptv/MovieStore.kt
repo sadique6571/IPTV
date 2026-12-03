@@ -32,6 +32,8 @@ internal class MovieStore(context: Context) {
         /** "S1 · E3" for episodes, "" for movies. */
         val episodeLabel: String
             get() = if (isSeries && season > 0 && episode > 0) "S$season · E$episode" else ""
+        val actionLabel: String get() = listOf(if (positionMs == 0L) "Play" else "Resume", episodeLabel)
+            .filter { it.isNotEmpty() }.joinToString(" ")
         val progress: Float
             get() = if (durationMs > 0) {
                 (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
@@ -58,6 +60,11 @@ internal class MovieStore(context: Context) {
         } else if (entry.positionMs < MIN_SAVE_MS) {
             return
         }
+        if (!completed && entry.isSeries && entry.season > 0 && entry.episode > 0 && entry.durationMs > 0) {
+            val key = "partial:${entry.subjectId}:${entry.season}:${entry.episode}"
+            val percent = (entry.progress * 100).toInt().coerceIn(1, 99)
+            if (prefs.getInt(key, 0) != percent) prefs.edit().putInt(key, percent).apply()
+        }
         val saved = if (completed) entry.afterCompletion(seasons) else entry
         if (saved == null) {
             removeContinue(entry.subjectId)
@@ -75,6 +82,9 @@ internal class MovieStore(context: Context) {
         if (continueList.removeAll { it.subjectId == subjectId }) persistContinue()
     }
 
+    fun episodeProgress(subjectId: String, season: Int, episode: Int): Float =
+        prefs.getInt("partial:$subjectId:$season:$episode", 0) / 100f
+
     @Synchronized
     fun watchedEpisodes(subjectId: String, season: Int): Set<String> =
         prefs.getStringSet("watched:$subjectId:$season", emptySet()).orEmpty().toSet()
@@ -82,6 +92,7 @@ internal class MovieStore(context: Context) {
     @Synchronized
     fun markEpisodeWatched(subjectId: String, season: Int, episode: Int) {
         if (subjectId.isBlank() || season <= 0 || episode <= 0) return
+        prefs.edit().remove("partial:$subjectId:$season:$episode").apply()
         val key = "watched:$subjectId:$season"
         val watched = prefs.getStringSet(key, emptySet()).orEmpty()
         if (episode.toString() !in watched) {

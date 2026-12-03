@@ -292,7 +292,7 @@ internal fun MovieBox.episodeStreams(
         if (playInfoResult.notice) providerSentNotice = true
         for (stream in playInfoResult.streams) add(stream)
     }
-    val captionFuture = if (detectorCaption == null) captionFutureFor(playInfoResult?.streams.orEmpty(), details.movie.subjectId, details.detailPath) else null
+    val primaryLookup = captionLookupFor(playInfoResult?.streams.orEmpty(), details)
     if (found.isNotEmpty()) {
         firstPage?.cancel(true)
     } else {
@@ -363,12 +363,8 @@ internal fun MovieBox.episodeStreams(
     }
     // No runtime filter here: episode lengths vary too much for the
     // movie-style duration check.
-    // The caption ran alongside the resource pages. When play-info had
-    // no play id (H5/title streams may still have one), try once more
-    // from the final list — capped, as above.
-    val captionUrl = detectorCaption ?: awaitCaption(captionFuture)
-        ?: if (captionFuture == null) awaitCaption(captionFutureFor(found, details.movie.subjectId, details.detailPath)) else null
-    val captioned = found.withCaption(captionUrl)
+    val lookup = primaryLookup ?: captionLookupFor(found, details)
+    val captioned = found.map { it.copy(subtitleUrl = detectorCaption.orEmpty(), captionLookup = lookup) }
     return captioned.sortedWith(
         compareByDescending<MovieBox.MovieStream> { it.resolution }
             .thenBy { it.isDash } // direct mp4 before DASH at the same resolution

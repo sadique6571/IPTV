@@ -189,6 +189,7 @@ internal fun MainActivity.playDownloadedMovie(entry: DownloadedMovie) {
     // list so the quality switcher cannot offer another title's
     // streams for this playback.
     currentMovieStreams = emptyList()
+    currentSubtitle = null
     playMovieStream(
         MovieBox.Movie(
             subjectId = entry.subjectId,

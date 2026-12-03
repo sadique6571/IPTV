@@ -64,16 +64,58 @@ import java.util.concurrent.Executors
  */
 
 
-internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true) {
+private const val TAMASHA_STARTUP_MS = 15_000L
+
+internal fun MainActivity.showLiveBackupMessage() {
+    switchingLiveBackup = true
+    status.text = "Backup par switch ho raha hai…"
+}
+
+internal fun MainActivity.clearLiveRecovery() {
+    liveRecoveryActions?.let { screen.removeView(it) }
+    liveRecoveryActions = null
+    switchingLiveBackup = false
+}
+
+internal fun MainActivity.showLiveRecovery() {
+    val channel = selected ?: return
+    clearLiveRecovery()
+    playerMenu?.dismiss(false)
+    buffering.visibility = View.GONE
+    status.text = "Channel aur backup dono nahi chal sake."
+    val panel = LinearLayout(this).apply {
+        setBackgroundResource(R.drawable.dialog_surface)
+        setPadding(dp(6), dp(6), dp(6), dp(6))
+        elevation = dp(6).toFloat()
+    }
+    val retry = button("Dobara chalayein") { play(channel, restart = true) }
+    val browse = button("Channel list") {
+        clearLiveRecovery()
+        status.text = ""
+        if (fullScreen) applyFullScreen(false)
+        if (!isTv || browseHidden || !list.hasFocus()) returnToChannelList()
+    }
+    panel.addView(retry)
+    panel.addView(browse, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
+    linkMovieStrip(listOf(retry, browse))
+    liveRecoveryActions = panel
+    screen.addView(panel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+    if (isTv && (fullScreen || screen.hasFocus() || overlayBar.hasFocus())) retry.requestFocus()
+}
+
+internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true, restart: Boolean = false) {
     playerMenu?.dismiss(false)
     movieResumeRequest++
     // A second OK expands a channel only while its player exists.
-    if (channel.key == selected?.key &&
+    if (!restart && liveRecoveryActions == null && channel.key == selected?.key &&
         ((channel.web && web != null) || playerController?.canKeepCurrentStream() == true)) {
         focusChannel(channel)
         if (!fullScreen) applyFullScreen(true)
         return
     }
+    clearLiveRecovery()
+    captionRequest++
+    captionTask?.cancel(true)
     // Switching to a channel must not lose the movie's place in
     // Continue Watching — save it before the movie state is cleared.
     saveMovieProgress()
@@ -103,7 +145,10 @@ internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true) {
     markPlayingRow()
     updateBrowseVisibility()
     when {
-        channel.url.isEmpty() -> status.text = "No verified player feed available."
+        channel.url.isEmpty() -> {
+            playerController?.stop()
+            status.text = "No verified player feed available."
+        }
         channel.web -> {
             playerController?.stop()
             playEmbed(channel.url)
@@ -115,35 +160,42 @@ internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true) {
             playerController?.setLiveCaptions(liveCaptions)
             if (channel.tamashaSlug.isNotBlank() && channel.tamashaPrimary) {
                 playerController?.stop()
-                val request = movieResumeRequest
+                val request = playbackRequest
+                val fallback = channel.fallbackUrl.takeIf { it.isNotBlank() && !it.startsWith("tamasha://") }
+                val deadline = android.os.SystemClock.elapsedRealtime() + TAMASHA_STARTUP_MS
+                var resolved = false
+                fun stillCurrent() = !isDestroyed && !stoppedForBackground &&
+                    playbackRequest == request && selected?.key == channel.key
+                fun playFallback() {
+                    if (fallback != null) {
+                        showLiveBackupMessage()
+                        playerController?.play(fallback, live = true, liveQuality = preferred,
+                            failAfterBackupFailure = true, fallbackAlready = true)
+                    } else {
+                        status.text = if (channel.group == CricketEvents.category)
+                            "Event filhaal available nahi. Mumkin hai abhi live na hua ho."
+                        else "Tamasha stream filhaal available nahi."
+                    }
+                }
+                val timeout = Runnable {
+                    if (stillCurrent() && !resolved) {
+                        resolved = true
+                        playFallback()
+                    }
+                }
+                if (fallback != null) mainHandler.postDelayed(timeout, TAMASHA_STARTUP_MS)
                 Thread {
                     val stream = runCatching { Tamasha.resolve(channel.tamashaSlug) }
                     runOnUiThread {
-                        if (isDestroyed || stoppedForBackground || request != movieResumeRequest || selected?.key != channel.key) return@runOnUiThread
+                        mainHandler.removeCallbacks(timeout)
+                        if (resolved || !stillCurrent()) return@runOnUiThread
+                        resolved = true
                         stream.onSuccess {
-                            playerController?.play(
-                                it, live = true, liveQuality = preferred,
-                                backup = channel.fallbackUrl.takeIf(String::isNotBlank),
-                                backupMessage = "Tamasha link nahi chala — purana link chala raha hoon",
-                                failAfterBackupFailure = true,
-                            )
-                        }
-                            .onFailure {
-                                val fallback = channel.fallbackUrl.takeIf { it.isNotBlank() && !it.startsWith("tamasha://") }
-                                if (fallback != null) {
-                                    status.text = "Tamasha link nahi chala — purana link chala raha hoon"
-                                    playerController?.play(
-                                        fallback, live = true, liveQuality = preferred,
-                                        backupMessage = "Tamasha link nahi chala — purana link chala raha hoon",
-                                        failAfterBackupFailure = true,
-                                        fallbackAlready = true,
-                                    )
-                                } else {
-                                    status.text = if (channel.group == CricketEvents.category)
-                                        "Event filhaal available nahi. Mumkin hai abhi live na hua ho."
-                                    else "Tamasha aur fallback stream available nahi. Network aur channel availability check karein."
-                                }
-                            }
+                            playerController?.play(it, live = true, liveQuality = preferred,
+                                backup = fallback, primaryDeadline = deadline.takeIf { fallback != null },
+                                backupMessage = "Tamasha slow ya unavailable hai — backup chala raha hoon",
+                                failAfterBackupFailure = true)
+                        }.onFailure { playFallback() }
                     }
                 }.start()
             } else {
@@ -224,7 +276,7 @@ internal fun MainActivity.applyControlVisibility() {
     moviePrevButton.contentDescription = if (channel) "Previous channel" else "Previous episode"
     movieNextButton.contentDescription = if (channel) "Next channel" else "Next episode"
     movieAudioButton.visibility = if (movie) View.VISIBLE else View.GONE
-    movieCCButton.visibility = if (movie && hasMovieCaptions() ||
+    movieCCButton.visibility = if (movie ||
         live && playerController?.hasCaptionTracks() == true
     ) View.VISIBLE else View.GONE
     if (movie) updateCCButton() else {
@@ -294,7 +346,7 @@ internal fun MainActivity.showPlayerControls() {
 }
 
 internal fun MainActivity.hidePlayerControls() {
-    if (playerMenu != null || !canAutoHidePlayerControls() || scrubbing || playerController?.isPlaying() != true) return
+    if (playerMenu != null || touchingPlayerControl || !canAutoHidePlayerControls() || scrubbing || playerController?.isPlaying() != true) return
     controlsVisible = false
     applyControlVisibility()
 }
@@ -647,6 +699,9 @@ internal fun MainActivity.pollYtLive() {
 
 
 internal fun MainActivity.stopPlayback() {
+    clearLiveRecovery()
+    captionTask?.cancel(true)
+    captionRequest++
     stopWeb()
     playerController?.stop()
     buffering.visibility = View.GONE

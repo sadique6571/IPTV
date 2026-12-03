@@ -100,6 +100,9 @@ class MainActivity : Activity() {
     private lateinit var chipsRow: LinearLayout
     private var miniBarTwoRow: Boolean? = null
     private var barStyledForFullscreen = false
+    internal var liveRecoveryActions: LinearLayout? = null
+    internal var switchingLiveBackup = false
+    internal var touchingPlayerControl = false
     internal lateinit var status: TextView
     internal lateinit var buffering: ProgressBar
     internal lateinit var numberOverlay: TextView
@@ -159,6 +162,11 @@ class MainActivity : Activity() {
     internal lateinit var moviePrevButton: Button
     internal lateinit var movieNextButton: Button
     internal lateinit var movieStopButton: Button
+    internal val captionWorker = Executors.newSingleThreadExecutor()
+    internal var captionTask: java.util.concurrent.Future<*>? = null
+    internal var captionRequest = 0
+    internal var captionStatus = "English unavailable"
+    internal var captionLookup: MovieBox.CaptionLookup? = null
     internal var currentSubtitle: MovieBox.Subtitle? = null
     internal var subtitlesEnabled = true
     internal lateinit var remainingLabel: TextView
@@ -1367,13 +1375,19 @@ class MainActivity : Activity() {
                     if (isBuffering) {
                         buffering.bringToFront()
                         buffering.visibility = View.VISIBLE
-                        status.text = "Buffering…"
+                        if (!switchingLiveBackup) status.text = "Buffering…"
                     } else {
                         buffering.visibility = View.GONE
                         // Only clear the buffering line — an error or
                         // retry message set by onError must survive.
                         if (status.text.toString() == "Buffering…") status.text = ""
                     }
+                }
+                override fun onLiveBackupSwitch() {
+                    if (!isDestroyed && selected != null) showLiveBackupMessage()
+                }
+                override fun onLiveBackupFailed() {
+                    if (!isDestroyed) showLiveRecovery()
                 }
                 override fun onError(message: String) {
                     if (!isDestroyed) status.text = message
@@ -1406,7 +1420,10 @@ class MainActivity : Activity() {
                 override fun onPlayingChanged(isPlaying: Boolean) {
                     if (!isDestroyed) {
                         playPauseButton.setImageResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
-                        if (isPlaying && playerController?.isTimeShifting != true) status.text = ""
+                        if (isPlaying && playerController?.isTimeShifting != true) {
+                            switchingLiveBackup = false
+                            status.text = ""
+                        }
                         applyControlVisibility()
                         if (isPlaying) scheduleHideControls()
                     }
@@ -1419,6 +1436,7 @@ class MainActivity : Activity() {
                     videoOptions = options
                     selectedVideoIndex = selectedIndex
                     applyControlVisibility()
+                    if (playerMenu?.anchor === movieCCButton) playerMenu?.refresh()
                 }
                 override fun onSeekableChanged(isSeekable: Boolean, durationMs: Long) {
                     if (isDestroyed) return
@@ -2021,6 +2039,7 @@ class MainActivity : Activity() {
         // Never leak the update download dialog across a rotation/destroy.
         updateDownloadDialog?.dismiss()
         updateDownloadDialog = null
+        captionWorker.shutdownNow()
         movieSearchWorker.shutdownNow()
         imports.shutdownNow()
         posterWorker.shutdownNow()
@@ -2125,6 +2144,15 @@ class MainActivity : Activity() {
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
         if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
             playerMenu?.takeUnless { it.containsTouch(event) }?.dismiss(false)
+            val bounds = android.graphics.Rect()
+            touchingPlayerControl = fullScreen && controlsVisible && listOf(overlayBar, centerPlayButton).any {
+                it.isShown && it.getGlobalVisibleRect(bounds) && bounds.contains(event.rawX.toInt(), event.rawY.toInt())
+            }
+            if (touchingPlayerControl) mainHandler.removeCallbacks(hideControlsRunnable)
+        } else if (touchingPlayerControl && (event.actionMasked == android.view.MotionEvent.ACTION_UP ||
+                event.actionMasked == android.view.MotionEvent.ACTION_CANCEL)) {
+            touchingPlayerControl = false
+            scheduleHideControls()
         }
         return super.dispatchTouchEvent(event)
     }
@@ -2133,6 +2161,20 @@ class MainActivity : Activity() {
         playerMenu?.let { return if (it.handleKey(event)) true else super.dispatchKeyEvent(event) }
         if (moviesOpen && initialDetailsFocusPending && event.action == KeyEvent.ACTION_DOWN &&
             event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER) initialDetailsFocusPending = false
+        liveRecoveryActions?.takeIf { it.hasFocus() }?.let { panel ->
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        val step = if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1
+                        val index = (panel.indexOfChild(currentFocus) + step).coerceIn(0, panel.childCount - 1)
+                        panel.getChildAt(index).requestFocus()
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> if (!fullScreen) return super.dispatchKeyEvent(event)
+                else -> return super.dispatchKeyEvent(event)
+            }
+        }
         if (moveTvMovieFocus(event) || moveLiveFocus(event)) return true
         val vertical = event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
         val watchingChannel = fullScreen && !moviesOpen && playingMovie == null && selected != null

@@ -21,7 +21,6 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
-import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlin.random.Random
@@ -105,6 +104,8 @@ internal class MovieBox(context: Context) {
         val detailPath: String = "",
     )
 
+    data class CaptionLookup(val streamId: String, val subjectId: String, val detailPath: String)
+
     data class MovieStream(
         val url: String,
         val resolution: Int = 0,
@@ -120,6 +121,7 @@ internal class MovieBox(context: Context) {
         // English subtitle (.srt) URL for this episode/title, fetched
         // from the caption endpoint at resolve time (empty = none).
         val subtitleUrl: String = "",
+        val captionLookup: CaptionLookup? = null,
     ) {
         val label: String get() = if (resolution > 0) "${resolution}p" else "Auto"
     }
@@ -200,6 +202,7 @@ internal class MovieBox(context: Context) {
         val term = movieSearchTerm(query)
         val matcher = MovieTitleSearch(term)
         val knownMatches = knownTitles.filter { matcher.relevance(it.title) > 0 }
+        if (knownMatches.isNotEmpty()) onFirstPage?.invoke(knownMatches)
         val all = mutableListOf<Movie>()
         // Pages 1..3 in parallel: on a slow route three sequential calls
         // cost 3x one call's latency; in parallel they cost ~1x. A page
@@ -382,16 +385,11 @@ internal class MovieBox(context: Context) {
         }
         // 2 + 3 in parallel — play-info/v2 and the resource list are
         // independent; sequentially they cost 2x one call's latency.
-        // The merge below keeps the old order (play-info, then resource)
-        // and the same first-wins dedup as add(). The caption fetch
-        // starts as soon as play-info returns (it needs the first play
-        // id), so it runs alongside the resource fetch instead of
-        // after both — a slow caption host no longer adds a full round
-        // to the load.
+        // Keep the play-info ID even when a detector provides the same video URL.
         val playInfoFuture = movieBoxFetchPool.submit(Callable<List<MovieStream>> { collectPlayInfoStreams(details) })
         val resourceFuture = movieBoxFetchPool.submit(Callable<List<MovieStream>> { collectResourceStreams(details) })
         val playInfoStreams = awaitFutureOrNull(playInfoFuture).orEmpty()
-        val captionFuture = captionFutureFor(playInfoStreams, details.movie.subjectId, details.detailPath)
+        val lookup = captionLookupFor(playInfoStreams, details)
         val resourceStreams = awaitFutureOrNull(resourceFuture).orEmpty()
         for (stream in playInfoStreams) add(stream)
         for (stream in resourceStreams) add(stream)
@@ -403,7 +401,7 @@ internal class MovieBox(context: Context) {
             found
         }
         val usable = if (matched.isNotEmpty()) matched else found
-        val captioned = usable.withCaption(awaitCaption(captionFuture))
+        val captioned = usable.map { it.copy(captionLookup = lookup) }
         return captioned.sortedWith(
             compareByDescending<MovieStream> { it.resolution }
                 .thenBy { it.isDash } // direct mp4 before DASH at the same resolution
@@ -487,20 +485,18 @@ internal class MovieBox(context: Context) {
      * off, as before. The signed URL expires in ~7 days, so it is
      * resolved fresh at resolve time, like the video streams.
      */
-    internal fun englishCaptionUrl(streamId: String, subjectId: String, detailPath: String): String? {
+    internal fun englishCaptionUrl(lookup: CaptionLookup): String? {
+        val (streamId, subjectId, detailPath) = lookup
         val url = "https://themoviebox.xyz/wefeed-h5api-bff/subject/caption" +
             "?format=MP4&id=${urlEncode(streamId)}&subjectId=${urlEncode(subjectId)}" +
             "&detailPath=${urlEncode(detailPath)}"
         captionCache.get(url)?.let { (cached, timestamp) ->
             if (SystemClock.elapsedRealtime() - timestamp < DETAILS_CACHE_TTL_MS) return cached
         }
-        val text = try {
+        val text = run {
             val connection = URL(url).openConnection() as HttpURLConnection
             try {
                 connection.requestMethod = "GET"
-                // Generous timeouts are fine here: the caption fetch runs
-                // on the fetch pool alongside the stream fetches, and the
-                // caller only waits briefly beyond them (awaitCaption).
                 connection.connectTimeout = 8000
                 connection.readTimeout = 15000
                 connection.setRequestProperty("User-Agent", USER_AGENT)
@@ -510,23 +506,20 @@ internal class MovieBox(context: Context) {
                     "{\"timezone\":\"${java.util.TimeZone.getDefault().id}\"}",
                 )
                 connection.setRequestProperty("Referer", detailPageUrl(subjectId, detailPath))
-                if (connection.responseCode !in 200..299) return null
+                if (connection.responseCode !in 200..299) throw IOException("Caption request failed")
                 connection.inputStream.bufferedReader().use { it.readText() }
             } finally {
                 connection.disconnect()
             }
-        } catch (_: IOException) {
-            return null
         }
         val captions = try {
             JSONObject(text).optJSONObject("data")?.optJSONArray("captions")
-        } catch (_: Exception) {
-            null
+        } catch (error: org.json.JSONException) {
+            throw IOException("Invalid caption response", error)
         } ?: return null
         for (i in 0 until captions.length()) {
             val cap = captions.optJSONObject(i) ?: continue
-            val language = cap.optString("lan").trim().lowercase().replace('_', '-')
-            if (language !in setOf("en", "eng", "english") && !language.startsWith("en-")) continue
+            if (!isEnglishCaption(cap.optString("lan")) && !isEnglishCaption(cap.optString("lanName"))) continue
             val capUrl = cap.optString("url", "").orEmpty()
             if (capUrl.startsWith("https://") || capUrl.startsWith("http://")) {
                 captionCache.put(url, capUrl to SystemClock.elapsedRealtime())
@@ -1279,46 +1272,12 @@ internal fun <T> awaitFutureOrNull(future: Future<T>): T? {
     }
 }
 
-/** How long to wait for a caption fetch beyond the fetches it ran
- * alongside — a slow caption host must not hold up playback. */
-private const val CAPTION_WAIT_MS = 5_000L
-
-/** Starts the English-caption fetch for the first stream that has a
- * play id, on the fetch pool. The caller awaits it with [awaitCaption]
- * once the other fetches are done, so the caption runs alongside them
- * instead of after them. Null when there is no id or no detailPath
- * (same early-outs as the old synchronous attach). */
-internal fun MovieBox.captionFutureFor(
-    streams: List<MovieBox.MovieStream>,
-    subjectId: String,
-    detailPath: String,
-): Future<String?>? {
-    if (streams.isEmpty() || detailPath.isBlank()) return null
-    val firstId = streams.firstOrNull { it.id.isNotEmpty() }?.id ?: return null
-    return movieBoxFetchPool.submit(Callable<String?> { englishCaptionUrl(firstId, subjectId, detailPath) })
+internal fun captionLookupFor(streams: List<MovieBox.MovieStream>, details: MovieBox.Details): MovieBox.CaptionLookup? {
+    val id = streams.firstOrNull { it.id.isNotBlank() && it.id != "null" }?.id ?: return null
+    if (details.detailPath.isBlank()) return null
+    return MovieBox.CaptionLookup(id, details.movie.subjectId, details.detailPath)
 }
 
-/** Awaits a caption future, but only briefly beyond the fetches it ran
- * alongside. The title's own subtitles are the fallback when there is
- * no caption URL. */
-internal fun awaitCaption(future: Future<String?>?): String? {
-    if (future == null) return null
-    return try {
-        future.get(CAPTION_WAIT_MS, TimeUnit.MILLISECONDS)
-    } catch (e: InterruptedException) {
-        Thread.currentThread().interrupt()
-        throw IOException("Interrupted while loading captions", e)
-    } catch (_: Exception) {
-        future.cancel(true)
-        null
-    }
-}
-
-/** Sets a fetched caption URL on every stream that has none yet. */
-internal fun List<MovieBox.MovieStream>.withCaption(captionUrl: String?): List<MovieBox.MovieStream> {
-    if (captionUrl == null) return this
-    return map { if (it.subtitleUrl.isEmpty()) it.copy(subtitleUrl = captionUrl) else it }
-}
 
 /** In-memory title → subjectId map with a size cap (oldest evicted first).
  * The key keeps the language tag — "The Body [Hindi]" and "[English]"
