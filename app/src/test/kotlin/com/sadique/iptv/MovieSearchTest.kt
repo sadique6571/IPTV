@@ -7,11 +7,11 @@ import org.junit.Test
 
 class MovieSearchTest {
     @Test fun browseListsRelevantHindiReleasesNewestFirst() {
-        val original = MovieBox.Movie("original", "The Body", "2026")
+        val original = MovieBox.Movie("original", "Body Guard", "2026")
         val older = MovieBox.Movie("older", "The Body [Hindi]", "2019", isHindi = true)
         val newer = MovieBox.Movie("newer", "The Body Guard [Hindi]", "2025", isHindi = true)
         val unrelated = MovieBox.Movie("unrelated", "A Different Film [Hindi]", "2026", isHindi = true)
-        val search = MovieTitleSearch("The Body")
+        val search = MovieTitleSearch("Body Guard")
         assertEquals(listOf(newer, older, original, unrelated), search.rankForBrowse(listOf(original, older, newer, unrelated)))
     }
 

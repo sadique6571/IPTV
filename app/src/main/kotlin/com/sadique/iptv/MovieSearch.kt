@@ -61,7 +61,7 @@ internal class MovieTitleSearch(query: String) {
     fun rankForBrowse(movies: List<MovieBox.Movie>): List<MovieBox.Movie> {
         val ranked = rank(movies)
         val (hindiMatches, otherResults) = ranked.partition {
-            it.isHindi && relevance(it.title) >= CLOSE_TITLE_MATCH
+            it.isHindi && relevance(it.title) > 0
         }
         return hindiMatches.sortedByDescending { movie ->
             movie.releaseDate.take(10).takeIf { isoReleaseDate.matches(it) }

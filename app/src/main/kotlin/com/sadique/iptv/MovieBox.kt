@@ -214,7 +214,11 @@ internal class MovieBox(context: Context) {
         })
         pages.filterNotNull().forEach { all += it }
         if (all.isEmpty() && knownMatches.isEmpty() && pageError != null) throw pageError
-        if ((all + knownMatches).none { matcher.relevance(it.title) >= CLOSE_TITLE_MATCH }) {
+        val hasCloseMatch = (all + knownMatches).any { matcher.relevance(it.title) >= CLOSE_TITLE_MATCH }
+        val needsRelated = onFirstPage != null && (all + knownMatches).none {
+            it.isHindi && matcher.relevance(it.title) in 1..4
+        }
+        if (!hasCloseMatch || needsRelated) {
             // The related-term supplements are independent too — fetch
             // them together, but only keep results up to the first one
             // that yields a close match, as the old sequential loop did.
@@ -222,8 +226,9 @@ internal class MovieBox(context: Context) {
                 { searchSupplement(related) }
             })
             for (supplement in supplements) {
-                all += supplement.orEmpty().filter { matcher.relevance(it.title) > 0 }
-                if (all.any { matcher.relevance(it.title) >= CLOSE_TITLE_MATCH }) break
+                val related = supplement.orEmpty().filter { matcher.relevance(it.title) > 0 }
+                all += related
+                if (!needsRelated && related.any { matcher.relevance(it.title) >= CLOSE_TITLE_MATCH }) break
             }
         }
         val closest = matcher.rank(all + knownMatches).firstOrNull()
