@@ -168,7 +168,8 @@ private fun MainActivity.updatePrimaryButton(text: String, action: () -> Unit): 
             addState(intArrayOf(android.R.attr.state_pressed), shape(blue, cyan, componentRadiusDp))
             addState(intArrayOf(), gradientPill(componentRadiusDp))
         }
-        setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
+        setOnFocusChangeListener(null)
+        minHeight = dp(48)
     }
 
 internal fun MainActivity.showUpdateDialog(update: UpdateChecker.Update) {
@@ -235,17 +236,20 @@ internal fun MainActivity.downloadAndInstallUpdate(update: UpdateChecker.Update)
         })
         addView(actions, LinearLayout.LayoutParams(-1, -2))
     }
-    val dialog = trackUpdateDialog(showThemedDialog(layout, cancelable = false))
+    val dialog = trackUpdateDialog(showThemedDialog(ScrollView(this).apply { addView(layout) }, cancelable = false))
 
     fun showAction(text: String, action: () -> Unit) {
         dialog.setCancelable(true)
         actions.removeAllViews()
         val primary = updatePrimaryButton(text, action)
-        actions.addView(primary, LinearLayout.LayoutParams(-1, dp(if (isTv) 56 else 52)).apply {
-            topMargin = dp(16)
-        })
-        actions.addView(button("Baad mein") { dialog.dismiss() },
-            LinearLayout.LayoutParams(-1, dp(if (isTv) 56 else 52)).apply { topMargin = dp(8) })
+        val cancel = updatePrimaryButton("Cancel") { dialog.dismiss() }
+        actions.orientation = if (isTv) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        for (item in listOf(primary, cancel)) {
+            val params = if (isTv) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2)
+            if (isTv && item === cancel) params.marginStart = dp(10)
+            params.topMargin = dp(if (!isTv && item === cancel) 6 else 12)
+            actions.addView(item, params)
+        }
         primary.requestFocus()
     }
 

@@ -259,8 +259,8 @@ internal fun MainActivity.populate(preserveScroll: Boolean = false) {
         // Search is global: a query searches every bundled channel,
         // whatever category is showing — otherwise a search from the
         // News filter can never find a General channel like Express.
+        query.isNotEmpty() -> (verifiedChannels + imported + cricketEvents).distinctBy { it.key }
         filter == CricketEvents.category -> cricketEvents
-        query.isNotEmpty() -> (verifiedChannels + imported).distinctBy { it.key }
         filter == "M3U" -> imported
         filter == "Favs" -> store.favoritesList()
         filter == "Recent" -> store.recentList()
@@ -272,7 +272,7 @@ internal fun MainActivity.populate(preserveScroll: Boolean = false) {
     // (Entertainment, Movies, Music, Drama, Legislative…) lands
     // there, so every channel is reachable through some category.
     val matches = candidates.filter { channel ->
-        if (channel.group == CricketEvents.category && filter != CricketEvents.category) return@filter false
+        if (query.isEmpty() && channel.group == CricketEvents.category && filter != CricketEvents.category) return@filter false
         val accepted = if (query.isNotEmpty()) true else when (filter) {
             "News" -> groupMatches(channel, "news")
             "Sports" -> groupMatches(channel, "sports", "cricket")
@@ -314,7 +314,7 @@ internal fun MainActivity.populate(preserveScroll: Boolean = false) {
         2 -> matches.sortedByDescending { it.name.lowercase(Locale.ROOT) }
         else -> matches
     }
-    val sourceName = when (filter) {
+    val sourceName = if (query.isNotEmpty()) "Search results" else when (filter) {
         CricketEvents.category -> CricketEvents.category
         "M3U" -> playlistStore.active()?.name ?: "My playlist"
         "Favs" -> "Favorites"
@@ -544,6 +544,7 @@ private fun MainActivity.centerFocusedChannelRow(row: View) {
 internal fun MainActivity.updateFavoriteButton() {
     val channel = selected
     val isFav = channel != null && store.isFavorite(channel)
+    favButton.contentDescription = if (isFav) "Remove from favorites" else "Add to favorites"
     favButton.text = if (isFav) "★" else "☆"
     favButton.setTextColor(if (isFav) magenta else Color.WHITE)
 }

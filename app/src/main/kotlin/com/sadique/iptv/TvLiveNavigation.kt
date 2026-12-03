@@ -36,7 +36,10 @@ internal fun MainActivity.moveLiveFocus(event: KeyEvent): Boolean {
             KeyEvent.KEYCODE_DPAD_DOWN -> {
                 if (focus !== clear && clear.isShown) return move(clear)
                 if (query.isEmpty() && selected != null && focusChannel(selected!!, center = true)) return true
-                return move(list.getChildAt(0)) || focusChannelSearchContent()
+                for (index in 0 until list.childCount) {
+                    if (move(list.getChildAt(index))) return true
+                }
+                return true
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 if (focus === channelSearchInput && channelSearchInput.selectionEnd >= channelSearchInput.length()) return move(categoryButton)

@@ -149,6 +149,7 @@ internal class PlayerController(
         }
 
         override fun onTracksChanged(tracks: Tracks) {
+            if (!liveChannel) applyMovieCaptionSelection(tracks)
             reportTracks(tracks)
         }
 
@@ -176,10 +177,31 @@ internal class PlayerController(
      * setter name on the JVM. */
     fun applySubtitlesEnabled(enabled: Boolean) {
         subtitlesEnabled = enabled
+        applyMovieCaptionSelection(player?.currentTracks ?: Tracks.EMPTY)
+    }
+
+    fun englishCaptionOverride(tracks: Tracks = player?.currentTracks ?: Tracks.EMPTY): TrackSelectionOverride? {
+        for (group in tracks.groups) {
+            if (group.type != C.TRACK_TYPE_TEXT) continue
+            for (index in 0 until group.length) {
+                val format = group.getTrackFormat(index)
+                if (group.isTrackSupported(index) && (isEnglishCaption(format.language) ||
+                        (format.language.isNullOrBlank() || format.language == "und") && isEnglishCaption(format.label))) {
+                    return TrackSelectionOverride(group.mediaTrackGroup, index)
+                }
+            }
+        }
+        return null
+    }
+
+    private fun applyMovieCaptionSelection(tracks: Tracks) {
         val selector = trackSelector ?: return
-        selector.setParameters(
-            selector.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !enabled).build(),
-        )
+        val english = englishCaptionOverride(tracks)
+        val builder = selector.buildUponParameters().clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled || english == null)
+        if (english != null && subtitlesEnabled) builder.setOverrideForType(english)
+        val parameters = builder.build()
+        if (selector.parameters != parameters) selector.setParameters(parameters)
     }
 
     /** Subtitle (CC) size in sp, set from MainActivity (the persisted
@@ -478,7 +500,7 @@ internal class PlayerController(
     fun setLiveCaptions(enabled: Boolean) {
         liveCaptionsEnabled = enabled
         val selector = trackSelector ?: return
-        selector.setParameters(selector.buildUponParameters()
+        selector.setParameters(selector.buildUponParameters().clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !enabled)
             .setSelectUndeterminedTextLanguage(enabled))
     }
