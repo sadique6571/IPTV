@@ -260,11 +260,12 @@ internal fun MainActivity.populate(preserveScroll: Boolean = false) {
         // whatever category is showing — otherwise a search from the
         // News filter can never find a General channel like Express.
         filter == CricketEvents.category -> cricketEvents
-        query.isNotEmpty() -> (verifiedChannels + imported).distinctBy { it.key }
+        filter == "Tamasha" -> tamashaChannels
+        query.isNotEmpty() -> (verifiedChannels + tamashaChannels + imported).distinctBy { it.key }
         filter == "M3U" -> imported
         filter == "Favs" -> store.favoritesList()
         filter == "Recent" -> store.recentList()
-        else -> verifiedChannels
+        else -> (verifiedChannels + tamashaChannels).distinctBy { it.key }
     }
     // Categories match the M3U group-title — case-insensitive,
     // multi-group titles ("Animation;Kids") match every part. General
@@ -273,6 +274,7 @@ internal fun MainActivity.populate(preserveScroll: Boolean = false) {
     // there, so every channel is reachable through some category.
     val matches = candidates.filter { channel ->
         if (channel.group == CricketEvents.category && filter != CricketEvents.category) return@filter false
+        if (channel.group == "Tamasha" && filter !in listOf("All", "Tamasha", "Favs", "Recent") && query.isEmpty()) return@filter false
         val accepted = if (query.isNotEmpty()) true else when (filter) {
             "News" -> groupMatches(channel, "news")
             "Sports" -> groupMatches(channel, "sports", "cricket")
@@ -296,7 +298,7 @@ internal fun MainActivity.populate(preserveScroll: Boolean = false) {
         // Favorites/Recent keep their own order; imported playlists
         // keep theirs.
         if (filter == "Favs" || filter == "Recent" || filter == "M3U") filtered
-        else if (filter in listOf("General", "All", CricketEvents.category)) filtered
+        else if (filter in listOf("General", "All", CricketEvents.category, "Tamasha")) filtered
         else filtered.sortedWith(
             compareBy<Channel> { channelTier(it) }
                 .thenBy { pkEntTopRank[it.name] ?: Int.MAX_VALUE }
@@ -316,6 +318,7 @@ internal fun MainActivity.populate(preserveScroll: Boolean = false) {
     }
     val sourceName = when (filter) {
         CricketEvents.category -> CricketEvents.category
+        "Tamasha" -> "Tamasha"
         "M3U" -> playlistStore.active()?.name ?: "My playlist"
         "Favs" -> "Favorites"
         "Recent" -> "Recent"
