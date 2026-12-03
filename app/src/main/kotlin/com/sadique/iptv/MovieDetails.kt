@@ -17,7 +17,6 @@ import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -568,15 +567,10 @@ internal fun MainActivity.showSeasonEpisodes(seasonNumber: Int, activeEpisode: I
                 val progress = if (completed) 0f else saved?.takeIf { it.episode == ep.number }?.progress
                     ?: ids.maxOfOrNull { movieStore.episodeProgress(it, seasonNumber, ep.number) } ?: 0f
                 if (progress > 0f) {
+                    // Percentage in the button text (v2.0.44): the thin
+                    // overlay line that replaced it is too faint to see.
+                    if (isTv) item.text = "E${ep.number} · ${(progress * 100).toInt()}%"
                     item.contentDescription = "Episode ${ep.number}, ${(progress * 100).toInt()} percent watched"
-                    val line = ColorDrawable(cyan)
-                    item.overlay.add(line)
-                    item.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-                        val inset = dp(6)
-                        val bottom = view.height - dp(4)
-                        val length = ((view.width - 2 * inset) * progress).toInt().coerceAtLeast(1)
-                        line.setBounds(inset, bottom - dp(2), inset + length, bottom)
-                    }
                 }
                 val width = if (isTv) minOf(tvSlot, available) - dp(6) else -2
                 row.addView(item, LinearLayout.LayoutParams(width, if (isTv) dp(36) else -2).apply {
@@ -644,7 +638,13 @@ internal fun MainActivity.showSeasonEpisodes(seasonNumber: Int, activeEpisode: I
  * state shows the picked episode). Tapping it loads that episode's
  * streams; the episode title shows in the status line instead. */
 internal fun MainActivity.seriesEpisodeRow(seasonNumber: Int, ep: MovieBox.EpisodeRef, watched: Boolean): Button {
-    val title = "E${ep.number}"
+    // Watched tick + episode title in the button text (v2.0.44): the
+    // overlay check that replaced it is too small to see on TV.
+    val title = if (isTv) {
+        val name = ep.title.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+        val marker = if (watched) "✓  " else ""
+        "${marker}E${ep.number}$name"
+    } else ep.number.toString()
     return episodeNumberButton(title) {
         if (selectedEpisode != ep.number || selectedSeason != seasonNumber || currentMovieStreams.isEmpty()) {
             selectedSeason = seasonNumber
@@ -664,17 +664,6 @@ internal fun MainActivity.seriesEpisodeRow(seasonNumber: Int, ep: MovieBox.Episo
         }
         contentDescription = listOf("Episode ${ep.number}", ep.title, if (watched) "watched" else "")
             .filter { it.isNotBlank() }.joinToString(", ")
-        if (watched) {
-            val check = getDrawable(R.drawable.ic_check)?.mutate()
-            if (check != null) {
-                check.setTint(cyan)
-                overlay.add(check)
-                addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-                    val right = view.width - dp(4)
-                    check.setBounds(right - dp(10), dp(3), right, dp(13))
-                }
-            }
-        }
         tag = ep.number
         isSelected = ep.number == selectedEpisode && seasonNumber == selectedSeason
         refreshFilterText(this)
