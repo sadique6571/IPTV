@@ -328,6 +328,10 @@ internal fun MainActivity.applyControlVisibility() {
 internal fun MainActivity.togglePlayerPlayback() {
     val controller = playerController ?: return
     val resume = controller.togglePlayPause()
+    // Pausing a movie saves its place at once — the periodic save runs
+    // only every ~10s, so without this the resume jumps back up to 10s
+    // (the "jhatka" on resume after pausing).
+    if (!resume && playingMovie != null) saveMovieProgress()
     if (playingMovie == null && selected?.web == false) {
         status.text = when {
             resume -> ""
