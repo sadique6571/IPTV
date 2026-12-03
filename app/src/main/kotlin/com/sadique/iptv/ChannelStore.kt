@@ -65,9 +65,11 @@ internal class ChannelStore(context: Context) {
                 web = parts.getOrNull(3) == "1",
                 logo = parts.getOrNull(4).orEmpty(),
                 tamashaSlug = parts.getOrNull(5).orEmpty(),
-                fallbackUrl = parts.getOrNull(6).orEmpty().ifBlank { TamashaChannels.fallback(parts.getOrNull(5).orEmpty()) },
-                tamashaPrimary = parts.getOrNull(7) == "1" ||
-                    (parts.getOrNull(5).orEmpty().isNotBlank() && TamashaChannels.isPrimary(parts.getOrNull(5).orEmpty())),
+                // Primary/fallback are derived from the current policy,
+                // not trusted from the saved file — the policy flipped
+                // (old link first now), so a saved value would be stale.
+                fallbackUrl = if (parts.getOrNull(5).orEmpty().isNotBlank()) TamashaChannels.fallback(parts.getOrNull(5).orEmpty()) else parts.getOrNull(6).orEmpty(),
+                tamashaPrimary = parts.getOrNull(5).orEmpty().isNotBlank() && TamashaChannels.isPrimary(parts.getOrNull(5).orEmpty()),
             )
         }
         set(value) {
