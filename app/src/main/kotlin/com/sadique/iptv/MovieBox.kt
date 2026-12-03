@@ -13,6 +13,12 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.Callable
+import java.util.concurrent.CancellationException
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlin.random.Random
@@ -129,8 +135,44 @@ internal class MovieBox(context: Context) {
     private val gaid: String = prefs.getString(KEY_GAID, null)
         ?: randomUuid().also { prefs.edit().putString(KEY_GAID, it).apply() }
     private val spoofedIp: String = randomSpoofedIp()
+    // Written from the parallel-fetch pool as well as the caller's thread:
+    // volatile so a host/token picked on one thread is visible to the next.
+    @Volatile
     private var activeHostIdx = 0
+    @Volatile
     private var cachedToken: String? = null
+
+    // Title → subjectId cache: opening details for a home-feed (jw:)
+    // movie first searches MovieBox for the title (up to 6 calls), then
+    // loads details. The subjectId never changes, so once a title has
+    // matched, later opens skip the search entirely (details only).
+    // Persisted in the same prefs so it survives restarts.
+    private val subjectCache = SubjectIdCache().also { cache ->
+        cache.restore(SubjectIdCache.fromJson(prefs.getString(KEY_SUBJECT_CACHE, "").orEmpty()))
+    }
+
+    internal fun cachedSubjectId(title: String, year: String, isSeries: Boolean): String? =
+        subjectCache.get(title, year, isSeries)
+
+    internal fun cacheSubjectId(title: String, year: String, isSeries: Boolean, subjectId: String) {
+        if (subjectId.isBlank()) return
+        subjectCache.put(title, year, isSeries, subjectId)
+        saveSubjectCache()
+    }
+
+    internal fun evictSubjectId(title: String, year: String, isSeries: Boolean) {
+        subjectCache.evict(title, year, isSeries)
+        saveSubjectCache()
+    }
+
+    private fun saveSubjectCache() {
+        prefs.edit().putString(KEY_SUBJECT_CACHE, SubjectIdCache.toJson(subjectCache.snapshot())).apply()
+    }
+
+    /** Seasons for a series, on the shared fetch pool — resumeMovie
+     * starts this before resolving streams so the two run together. */
+    internal fun seasonsAsync(subjectId: String): Future<List<Season>> =
+        movieBoxFetchPool.submit(Callable<List<Season>> { seasons(subjectId) })
 
     // ---- Public API (all blocking) ----
 
@@ -139,19 +181,24 @@ internal class MovieBox(context: Context) {
         val matcher = MovieTitleSearch(term)
         val knownMatches = knownTitles.filter { matcher.relevance(it.title) > 0 }
         val all = mutableListOf<Movie>()
-        for (page in 1..3) {
-            val batch = try {
-                searchPage(term, page)
-            } catch (error: IOException) {
-                if (all.isEmpty() && knownMatches.isEmpty()) throw error
-                break
-            }
-            all += batch
-            if (batch.size < 15) break
-        }
+        // Pages 1..3 in parallel: on a slow route three sequential calls
+        // cost 3x one call's latency; in parallel they cost ~1x. A page
+        // that fails contributes nothing; if every page fails and there
+        // is no known match, the first error is thrown, as before.
+        val (pages, pageError) = fetchAllParallel((1..3).map { page ->
+            { searchPage(term, page) }
+        })
+        pages.filterNotNull().forEach { all += it }
+        if (all.isEmpty() && knownMatches.isEmpty() && pageError != null) throw pageError
         if ((all + knownMatches).none { matcher.relevance(it.title) >= CLOSE_TITLE_MATCH }) {
-            for (related in matcher.relatedTerms()) {
-                all += searchSupplement(related).filter { matcher.relevance(it.title) > 0 }
+            // The related-term supplements are independent too — fetch
+            // them together, but only keep results up to the first one
+            // that yields a close match, as the old sequential loop did.
+            val (supplements, _) = fetchAllParallel(matcher.relatedTerms().map { related ->
+                { searchSupplement(related) }
+            })
+            for (supplement in supplements) {
+                all += supplement.orEmpty().filter { matcher.relevance(it.title) > 0 }
                 if (all.any { matcher.relevance(it.title) >= CLOSE_TITLE_MATCH }) break
             }
         }
@@ -294,57 +341,18 @@ internal class MovieBox(context: Context) {
                 )
             }
         }
-        // 2. play-info/v2 — DASH manifest (via signCookie) or a direct file.
-        try {
-            val playInfo = request(
-                "GET",
-                "$BASE/subject-api/play-info/v2?subjectId=${urlEncode(details.movie.subjectId)}",
-                null,
-            )
-            val playStreams = playInfo.optJSONArray("streams")
-            if (playStreams != null) {
-                val displayRes = playInfo.optString("displayResolutions", "")
-                for (i in 0 until playStreams.length()) {
-                    parsePlayInfoStream(playStreams.optJSONObject(i), displayRes)?.let { add(it) }
-                }
-            }
-        } catch (_: IOException) {
-            // play-info is a fallback source — detectors may already have files.
-        }
-        // 3. Resource list (+ recovery for placeholder links).
-        try {
-            val resData = request(
-                "GET",
-                "$BASE/subject-api/resource?subjectId=${urlEncode(details.movie.subjectId)}&page=1&perPage=20",
-                null,
-            )
-            val items = resData.optJSONArray("list")
-            if (items != null) {
-                for (i in 0 until items.length()) {
-                    val item = items.optJSONObject(i) ?: continue
-                    if (longValue(item, "se") != 0L || longValue(item, "ep") != 0L) continue
-                    val parsed = parseResourceItem(item)
-                    if (parsed != null) {
-                        add(parsed)
-                        continue
-                    }
-                    // Placeholder link — try to recover the real file.
-                    val link = item.optString("resourceLink", item.optString("url", "")).orEmpty()
-                    val resourceId = idString(item, "resourceId", "id").orEmpty()
-                    if (resourceId.isEmpty() || !isDeprecationNoticeUrl(link)) continue
-                    recoverResource(
-                        details.movie.subjectId,
-                        resourceId,
-                        link,
-                        longValue(item, "resolution").toInt(),
-                        item.optString("codecName", item.optString("codec", "")),
-                        longValue(item, "size"),
-                    )?.let { add(it) }
-                }
-            }
-        } catch (_: IOException) {
-            // Same: best-effort fallback.
-        }
+        // 2 + 3 in parallel — play-info/v2 and the resource list are
+        // independent; sequentially they cost 2x one call's latency.
+        // The merge below keeps the old order (play-info, then resource)
+        // and the same first-wins dedup as add().
+        val (fetched, _) = fetchAllParallel(
+            listOf(
+                { collectPlayInfoStreams(details) },
+                { collectResourceStreams(details) },
+            ),
+        )
+        for (stream in fetched[0].orEmpty()) add(stream)
+        for (stream in fetched[1].orEmpty()) add(stream)
         if (found.isEmpty()) throw IOException("Is movie ke liye koi playable link nahi mila.")
         val runtime = details.durationSec
         val matched = if (runtime > 0) {
@@ -359,6 +367,70 @@ internal class MovieBox(context: Context) {
                 .thenBy { it.isDash } // direct mp4 before DASH at the same resolution
                 .thenByDescending { it.sizeBytes },
         )
+    }
+
+    /** play-info/v2 streams for a movie. Best-effort: a failure returns
+     * whatever was collected so far (usually empty) — the caller merges
+     * it with the other sources, as the old inline block did. */
+    private fun collectPlayInfoStreams(details: Details): List<MovieStream> {
+        val out = mutableListOf<MovieStream>()
+        try {
+            val playInfo = request(
+                "GET",
+                "$BASE/subject-api/play-info/v2?subjectId=${urlEncode(details.movie.subjectId)}",
+                null,
+            )
+            val playStreams = playInfo.optJSONArray("streams")
+            if (playStreams != null) {
+                val displayRes = playInfo.optString("displayResolutions", "")
+                for (i in 0 until playStreams.length()) {
+                    parsePlayInfoStream(playStreams.optJSONObject(i), displayRes)?.let { out += it }
+                }
+            }
+        } catch (_: IOException) {
+            // Best-effort fallback — detectors may already have files.
+        }
+        return out
+    }
+
+    /** Resource-list streams for a movie (+ recovery for placeholder links).
+     * Best-effort, as above. */
+    private fun collectResourceStreams(details: Details): List<MovieStream> {
+        val out = mutableListOf<MovieStream>()
+        try {
+            val resData = request(
+                "GET",
+                "$BASE/subject-api/resource?subjectId=${urlEncode(details.movie.subjectId)}&page=1&perPage=20",
+                null,
+            )
+            val items = resData.optJSONArray("list")
+            if (items != null) {
+                for (i in 0 until items.length()) {
+                    val item = items.optJSONObject(i) ?: continue
+                    if (longValue(item, "se") != 0L || longValue(item, "ep") != 0L) continue
+                    val parsed = parseResourceItem(item)
+                    if (parsed != null) {
+                        out += parsed
+                        continue
+                    }
+                    // Placeholder link — try to recover the real file.
+                    val link = item.optString("resourceLink", item.optString("url", "")).orEmpty()
+                    val resourceId = idString(item, "resourceId", "id").orEmpty()
+                    if (resourceId.isEmpty() || !isDeprecationNoticeUrl(link)) continue
+                    recoverResource(
+                        details.movie.subjectId,
+                        resourceId,
+                        link,
+                        longValue(item, "resolution").toInt(),
+                        item.optString("codecName", item.optString("codec", "")),
+                        longValue(item, "size"),
+                    )?.let { out += it }
+                }
+            }
+        } catch (_: IOException) {
+            // Best-effort fallback — return what was collected so far.
+        }
+        return out
     }
 
     /**
@@ -1069,6 +1141,7 @@ internal class MovieBox(context: Context) {
         private const val KEY_TOKEN_CREATED = "mb_token_created"
         private const val KEY_DEVICE_ID = "mb_device_id"
         private const val KEY_GAID = "mb_gaid"
+        private const val KEY_SUBJECT_CACHE = "mb_subject_cache"
         private val HOSTS = arrayOf(
             "https://api6.aoneroom.com",
             "https://api5.aoneroom.com",
@@ -1102,6 +1175,105 @@ internal class MovieBox(context: Context) {
         private val ADULT_TITLE_REGEX = Regex(
             "(?i)\\b(xxx|porn|porno|erotic|erotica|hentai)\\b|\\bsex\\s+tape\\b|18\\+",
         )
+    }
+}
+
+/** Shared pool for parallel MovieBox fetches (search pages, play-info +
+ * resource list, episode resource pages). One pool for every MovieBox
+ * instance — the app holds two — so at most 4 fetch threads exist. */
+internal val movieBoxFetchPool: ExecutorService = Executors.newFixedThreadPool(4)
+
+/** Runs the given fetches in parallel on [movieBoxFetchPool] and returns
+ * their results in order, plus the first IOException if any fetch failed.
+ * A failed fetch contributes null — callers decide whether that is an
+ * error (search throws when every page failed and nothing is known).
+ * An interrupted wait is reported as an IOException so callers' existing
+ * catch blocks handle it. */
+internal fun <T> fetchAllParallel(tasks: List<() -> T>): Pair<List<T?>, IOException?> {
+    val futures = tasks.map { task -> movieBoxFetchPool.submit(Callable<T> { task() }) }
+    val results = mutableListOf<T?>()
+    var firstError: IOException? = null
+    for (future in futures) {
+        try {
+            results += future.get()
+        } catch (e: ExecutionException) {
+            val cause = e.cause
+            if (cause is IOException) {
+                if (firstError == null) firstError = cause
+                results += null
+            } else if (cause is RuntimeException) {
+                throw cause
+            } else {
+                results += null
+            }
+        } catch (_: CancellationException) {
+            results += null
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IOException("Interrupted", e)
+        }
+    }
+    return results to firstError
+}
+
+/** In-memory title → subjectId map with a size cap (oldest evicted first).
+ * The key keeps the language tag — "The Body [Hindi]" and "[English]"
+ * are different subjects — so it must NOT use movieSearchTerm, which
+ * strips language tags. Pure logic, no Context, so it is unit-testable. */
+internal class SubjectIdCache(private val maxSize: Int = 100) {
+    private val map = LinkedHashMap<String, String>()
+
+    @Synchronized
+    fun get(title: String, year: String, isSeries: Boolean): String? =
+        map[cacheKey(title, year, isSeries)]
+
+    @Synchronized
+    fun put(title: String, year: String, isSeries: Boolean, subjectId: String) {
+        map[cacheKey(title, year, isSeries)] = subjectId
+        while (map.size > maxSize) map.remove(map.keys.first())
+    }
+
+    @Synchronized
+    fun evict(title: String, year: String, isSeries: Boolean) {
+        map.remove(cacheKey(title, year, isSeries))
+    }
+
+    @Synchronized
+    fun snapshot(): Map<String, String> = map.toMap()
+
+    @Synchronized
+    fun restore(entries: Map<String, String>) {
+        map.clear()
+        for ((key, value) in entries) {
+            if (map.size >= maxSize) break
+            if (key.isNotEmpty() && value.isNotEmpty()) map[key] = value
+        }
+    }
+
+    companion object {
+        fun cacheKey(title: String, year: String, isSeries: Boolean): String {
+            val normalized = title.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), " ").trim()
+            return "$normalized|$year|${if (isSeries) "series" else "movie"}"
+        }
+
+        fun toJson(entries: Map<String, String>): String = JSONObject(entries).toString()
+
+        fun fromJson(text: String): Map<String, String> {
+            if (text.isBlank()) return emptyMap()
+            return try {
+                val json = JSONObject(text)
+                val out = LinkedHashMap<String, String>()
+                val keys = json.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val value = json.optString(key, "")
+                    if (key.isNotEmpty() && value.isNotEmpty()) out[key] = value
+                }
+                out
+            } catch (_: Exception) {
+                emptyMap()
+            }
+        }
     }
 }
 

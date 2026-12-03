@@ -103,23 +103,25 @@ internal fun MainActivity.resumeMovie(entry: MovieStore.ContinueEntry, fullscree
     imports.execute {
         try {
             val details = movieBox.details(entry.subjectId)
+            // Series resume: seasons are independent of the streams, so
+            // start them on the fetch pool now and collect them after —
+            // instead of paying for them after the streams resolve.
+            // A failure here must not break the resume, so Prev/Next
+            // and Up Next just fall back to no season info, like after
+            // Play from the details screen. Without seasons, Next stayed
+            // hidden after a Continue Watching resume.
+            val seasonsFuture = if (entry.isSeries) movieBox.seasonsAsync(details.movie.subjectId) else null
             val streams = if (entry.isSeries) {
                 movieBox.episodeStreams(details, entry.season, entry.episode)
             } else {
                 movieBox.streams(details)
             }
-            // Series resume: also load the seasons (best-effort — a
-            // failure here must not break the resume) so Prev/Next
-            // and Up Next know the episode count, like after Play
-            // from the details screen. Without this, Next stayed
-            // hidden after a Continue Watching resume.
-            val seasons = if (entry.isSeries) {
-                try {
-                    movieBox.seasons(details.movie.subjectId)
-                } catch (_: IOException) {
-                    emptyList()
-                }
-            } else {
+            val seasons = try {
+                seasonsFuture?.get() ?: emptyList()
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                emptyList()
+            } catch (_: Exception) {
                 emptyList()
             }
             runOnUiThread {
@@ -258,15 +260,35 @@ internal fun MainActivity.openMovieDetails(movie: MovieBox.Movie, enterEpisodes:
     imports.execute {
         try {
             val page = ProviderCatalog.watchPage(movie.subjectId)
+            var fromCache = false
             val source = if (page == null) movie else {
-                val matcher = MovieTitleSearch(movie.title)
-                val match = movieBox.search(movie.title, emptyList()).firstOrNull {
-                    it.isSeries == movie.isSeries && it.year == movie.year && matcher.relevance(it.title) == 5
+                val cachedId = movieBox.cachedSubjectId(movie.title, movie.year, movie.isSeries)
+                if (cachedId != null) {
+                    // Seen before: the subjectId never changes, so skip
+                    // the search entirely and go straight to details.
+                    fromCache = true
+                    movie.copy(subjectId = cachedId)
+                } else {
+                    val matcher = MovieTitleSearch(movie.title)
+                    val match = movieBox.search(movie.title, emptyList()).firstOrNull {
+                        it.isSeries == movie.isSeries && it.year == movie.year && matcher.relevance(it.title) == 5
+                    }
+                    if (match == null) throw IOException("No matching catalog title")
+                    movieBox.cacheSubjectId(movie.title, movie.year, movie.isSeries, match.subjectId)
+                    match
                 }
-                if (match == null) throw IOException("No matching catalog title")
-                match
             }
-            val metadata = movieBox.details(source.subjectId)
+            val metadata = try {
+                movieBox.details(source.subjectId)
+            } catch (failure: IOException) {
+                // A cached subjectId that no longer resolves must not
+                // poison retries — drop it so the next open searches
+                // fresh. (A blocked title is not a bad cache entry.)
+                if (fromCache && failure !is MovieBox.BlockedException) {
+                    movieBox.evictSubjectId(movie.title, movie.year, movie.isSeries)
+                }
+                throw failure
+            }
             val details = if (metadata.movie.posterUrl.isBlank() && movie.posterUrl.isNotBlank())
                 metadata.copy(movie = metadata.movie.copy(posterUrl = movie.posterUrl)) else metadata
             runOnUiThread {
