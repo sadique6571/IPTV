@@ -46,9 +46,13 @@ internal object TamashaChannels {
 
     fun definition(slug: String): Definition? = bySlug[slug]
     fun canonicalName(slug: String): String? = bySlug[slug]?.name ?: legacyTamashaNames[slug]
-    fun isPrimary(slug: String): Boolean = slug != "geo-entertainment-live"
-    fun fallback(slug: String): String = when (slug) {
-        "geo-entertainment-live" -> "tamasha://$slug"
-        else -> bySlug[slug]?.oldUrl.orEmpty()
+    /** Tamasha is the primary source ONLY when there is no old feed
+     * for the channel (9 of the 30 are Tamasha-only). Where an old
+     * feed exists it plays first — Tamasha is slower on some networks —
+     * and Tamasha is the fallback. */
+    fun isPrimary(slug: String): Boolean = bySlug[slug]?.oldUrl.isNullOrBlank()
+    fun fallback(slug: String): String {
+        val def = bySlug[slug] ?: return ""
+        return if (def.oldUrl.isBlank()) "" else "tamasha://$slug"
     }
 }

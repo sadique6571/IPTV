@@ -204,9 +204,10 @@ internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true, resta
                     channel.url, live = true,
                     backup = if (tamashaBackup) channel.fallbackUrl.takeIf(String::isNotBlank) else channelBackups[channel.key],
                     liveQuality = preferred,
-                    backupMessage = if (channel.tamashaSlug == "geo-entertainment-live")
-                        "Geo ka 720p link nahi chala — Tamasha stream try kar raha hoon"
-                    else "Tamasha link nahi chala — purana link chala raha hoon",
+                    backupMessage = if (tamashaBackup) {
+                        if (channel.tamashaSlug == "geo-entertainment-live") "Geo ka 720p link nahi chala — Tamasha stream try kar raha hoon"
+                        else "Purana link nahi chala — Tamasha stream try kar raha hoon"
+                    } else null,
                     failAfterBackupFailure = tamashaBackup,
                 )
             }

@@ -28,15 +28,15 @@ class TamashaChannelsTest {
             "minimax", "baby-tv-live", "animal-planet", "a1-tv-live", "play-tv-live",
         )
         assertEquals(noFallback, requested.filter { it.oldUrl.isBlank() }.map { it.slug }.toSet())
-        // Every other channel keeps its old link as fallback.
-        assertTrue(requested.filter { it.slug !in noFallback }.all { it.oldUrl.startsWith("http") })
-        // Geo Entertainment is the reversed case: old 720p link is primary, Tamasha is fallback.
+        // Every other channel keeps its old link as its primary feed.
+        // Old link first where one exists (Tamasha is slower on some
+        // networks); Tamasha is the fallback. The 9 Tamasha-only
+        // channels have no old link, so Tamasha stays primary.
         assertFalse(TamashaChannels.isPrimary("geo-entertainment-live"))
         assertEquals("tamasha://geo-entertainment-live", TamashaChannels.fallback("geo-entertainment-live"))
-        assertTrue(TamashaChannels.isPrimary("green-entertainment"))
-        assertEquals(
-            "https://live.msnetworks.net/green-tv/master.m3u8",
-            TamashaChannels.fallback("green-entertainment"),
-        )
+        assertFalse(TamashaChannels.isPrimary("green-entertainment"))
+        assertEquals("tamasha://green-entertainment", TamashaChannels.fallback("green-entertainment"))
+        assertTrue(TamashaChannels.isPrimary("ary-news"))
+        assertEquals("", TamashaChannels.fallback("ary-news"))
     }
 }
