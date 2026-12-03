@@ -898,12 +898,13 @@ internal class PlayerController(
  * comes from the file extension, so an unknown format returns null
  * instead of a track ExoPlayer cannot render. */
 internal fun subtitleConfigFor(subtitle: MovieBox.Subtitle): MediaItem.SubtitleConfiguration? {
-    val lower = subtitle.url.substringBefore("?").lowercase()
+    val lower = Uri.parse(subtitle.url).path.orEmpty().lowercase()
     val mime = when {
         lower.endsWith(".srt") -> MimeTypes.APPLICATION_SUBRIP
         lower.endsWith(".vtt") -> MimeTypes.TEXT_VTT
         lower.endsWith(".ass") || lower.endsWith(".ssa") -> MimeTypes.TEXT_SSA
         lower.endsWith(".ttml") -> MimeTypes.APPLICATION_TTML
+        subtitle.subRipFallback -> MimeTypes.APPLICATION_SUBRIP
         else -> return null
     }
     return MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.url))

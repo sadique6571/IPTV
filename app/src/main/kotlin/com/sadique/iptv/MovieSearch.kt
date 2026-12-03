@@ -58,6 +58,17 @@ internal class MovieTitleSearch(query: String) {
         ).distinct()
     }
 
+    fun rankForBrowse(movies: List<MovieBox.Movie>): List<MovieBox.Movie> {
+        val ranked = rank(movies)
+        val (hindiMatches, otherResults) = ranked.partition {
+            it.isHindi && relevance(it.title) > 0
+        }
+        return hindiMatches.sortedByDescending { movie ->
+            movie.releaseDate.take(10).takeIf { isoReleaseDate.matches(it) }
+                ?: movie.year.toIntOrNull()?.toString()?.plus("-01-01").orEmpty()
+        } + otherResults
+    }
+
     fun rank(movies: List<MovieBox.Movie>): List<MovieBox.Movie> =
         movies.distinctBy { it.subjectId }
             .map { it to relevance(it.title) }

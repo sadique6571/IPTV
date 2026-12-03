@@ -3,6 +3,8 @@ package com.sadique.iptv
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Base64
+import android.util.LruCache
+import android.os.SystemClock
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -84,7 +86,7 @@ internal class MovieBox(context: Context) {
 
     data class Dub(val subjectId: String, val language: String, val label: String)
 
-    data class Subtitle(val name: String, val url: String)
+    data class Subtitle(val name: String, val url: String, val subRipFallback: Boolean = false)
 
     data class Details(
         val movie: Movie,
@@ -194,7 +196,7 @@ internal class MovieBox(context: Context) {
 
     // ---- Public API (all blocking) ----
 
-    fun search(query: String, knownTitles: List<Movie>): List<Movie> {
+    fun search(query: String, knownTitles: List<Movie>, onFirstPage: ((List<Movie>) -> Unit)? = null): List<Movie> {
         val term = movieSearchTerm(query)
         val matcher = MovieTitleSearch(term)
         val knownMatches = knownTitles.filter { matcher.relevance(it.title) > 0 }
@@ -204,11 +206,19 @@ internal class MovieBox(context: Context) {
         // that fails contributes nothing; if every page fails and there
         // is no known match, the first error is thrown, as before.
         val (pages, pageError) = fetchAllParallel((1..3).map { page ->
-            { searchPage(term, page) }
+            {
+                val results = searchPage(term, page)
+                if (page == 1 && onFirstPage != null) onFirstPage(matcher.rank(results + knownMatches))
+                results
+            }
         })
         pages.filterNotNull().forEach { all += it }
         if (all.isEmpty() && knownMatches.isEmpty() && pageError != null) throw pageError
-        if ((all + knownMatches).none { matcher.relevance(it.title) >= CLOSE_TITLE_MATCH }) {
+        val hasCloseMatch = (all + knownMatches).any { matcher.relevance(it.title) >= CLOSE_TITLE_MATCH }
+        val needsRelated = onFirstPage != null && (all + knownMatches).none {
+            it.isHindi && matcher.relevance(it.title) in 1..4
+        }
+        if (!hasCloseMatch || needsRelated) {
             // The related-term supplements are independent too — fetch
             // them together, but only keep results up to the first one
             // that yields a close match, as the old sequential loop did.
@@ -216,8 +226,9 @@ internal class MovieBox(context: Context) {
                 { searchSupplement(related) }
             })
             for (supplement in supplements) {
-                all += supplement.orEmpty().filter { matcher.relevance(it.title) > 0 }
-                if (all.any { matcher.relevance(it.title) >= CLOSE_TITLE_MATCH }) break
+                val related = supplement.orEmpty().filter { matcher.relevance(it.title) > 0 }
+                all += related
+                if (!needsRelated && related.any { matcher.relevance(it.title) >= CLOSE_TITLE_MATCH }) break
             }
         }
         val closest = matcher.rank(all + knownMatches).firstOrNull()
@@ -464,6 +475,8 @@ internal class MovieBox(context: Context) {
         return out
     }
 
+    private val captionCache = LruCache<String, Pair<String, Long>>(48)
+
     /**
      * English subtitle (.srt) for one resolved stream, from the web
      * player's caption endpoint — the same source the website's own
@@ -478,6 +491,9 @@ internal class MovieBox(context: Context) {
         val url = "https://themoviebox.xyz/wefeed-h5api-bff/subject/caption" +
             "?format=MP4&id=${urlEncode(streamId)}&subjectId=${urlEncode(subjectId)}" +
             "&detailPath=${urlEncode(detailPath)}"
+        captionCache.get(url)?.let { (cached, timestamp) ->
+            if (SystemClock.elapsedRealtime() - timestamp < DETAILS_CACHE_TTL_MS) return cached
+        }
         val text = try {
             val connection = URL(url).openConnection() as HttpURLConnection
             try {
@@ -509,9 +525,13 @@ internal class MovieBox(context: Context) {
         } ?: return null
         for (i in 0 until captions.length()) {
             val cap = captions.optJSONObject(i) ?: continue
-            if (!cap.optString("lan", "").equals("en", ignoreCase = true)) continue
+            val language = cap.optString("lan").trim().lowercase().replace('_', '-')
+            if (language !in setOf("en", "eng", "english") && !language.startsWith("en-")) continue
             val capUrl = cap.optString("url", "").orEmpty()
-            if (capUrl.isNotEmpty() && capUrl.startsWith("http")) return capUrl
+            if (capUrl.startsWith("https://") || capUrl.startsWith("http://")) {
+                captionCache.put(url, capUrl to SystemClock.elapsedRealtime())
+                return capUrl
+            }
         }
         return null
     }
@@ -1234,6 +1254,7 @@ internal fun <T> fetchAllParallel(tasks: List<() -> T>): Pair<List<T?>, IOExcept
         } catch (_: CancellationException) {
             results += null
         } catch (e: InterruptedException) {
+            for (pending in futures) pending.cancel(true)
             Thread.currentThread().interrupt()
             throw IOException("Interrupted", e)
         }
@@ -1284,6 +1305,9 @@ internal fun awaitCaption(future: Future<String?>?): String? {
     if (future == null) return null
     return try {
         future.get(CAPTION_WAIT_MS, TimeUnit.MILLISECONDS)
+    } catch (e: InterruptedException) {
+        Thread.currentThread().interrupt()
+        throw IOException("Interrupted while loading captions", e)
     } catch (_: Exception) {
         future.cancel(true)
         null

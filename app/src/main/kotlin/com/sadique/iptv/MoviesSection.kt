@@ -538,29 +538,38 @@ internal fun MainActivity.searchMovies() {
                 isSeries = entry.isSeries,
             )
         }
-    imports.execute {
-        try {
-            val results = movieBox.search(query, knownTitles)
-            runOnUiThread {
-                if (isDestroyed || !movieResultsAreSearch || request != movieSearchRequest) return@runOnUiThread
-                movieProgress.visibility = View.GONE
-                if (results.isEmpty()) {
-                    movieStatus.text = "Koi movie nahi mili — naam badal kar dobara try karein."
-                } else {
-                    movieSearchResults = results
-                    movieSearchFilters.visibility = View.VISIBLE
-                    markChipByTag(movieSearchFilters, movieSearchFilter)
-                    showMovieResults()
-                }
-                // v2.0.25: search results are content — a wide mini
-                // player (empty Home) goes back to 55/45.
-                updateMiniPlayerLayout()
+    val matcher = MovieTitleSearch(query)
+    fun publish(results: List<MovieBox.Movie>, finished: Boolean) {
+        val ranked = matcher.rankForBrowse(results)
+        runOnUiThread {
+            if (isDestroyed || !moviesOpen || !movieResultsAreSearch || request != movieSearchRequest) return@runOnUiThread
+            if (finished || results.isNotEmpty()) movieProgress.visibility = View.GONE
+            if (results.isEmpty()) {
+                if (finished && movieSearchResults.isEmpty()) movieStatus.text = "Koi movie nahi mili — naam badal kar dobara try karein."
+                return@runOnUiThread
             }
+            if (ranked == movieSearchResults) return@runOnUiThread
+            val first = movieSearchResults.isEmpty()
+            movieSearchResults = ranked
+            if (!moviesListPane.isShown) return@runOnUiThread
+            movieSearchFilters.visibility = View.VISIBLE
+            markChipByTag(movieSearchFilters, movieSearchFilter)
+            val focused = movieResults.findFocus()?.let(::movieBrowsePosition)
+            showMovieResults(moveFocus = first)
+            if (focused != null) restoreMovieBrowseFocus(focused)
+            updateMiniPlayerLayout()
+        }
+    }
+    movieSearchTask?.cancel(true)
+    movieSearchTask = movieSearchWorker.submit {
+        try {
+            val results = movieBox.search(query, knownTitles) { first -> publish(first, finished = false) }
+            publish(results, finished = true)
         } catch (error: IOException) {
             runOnUiThread {
-                if (isDestroyed || !movieResultsAreSearch || request != movieSearchRequest) return@runOnUiThread
+                if (isDestroyed || !moviesOpen || !movieResultsAreSearch || request != movieSearchRequest) return@runOnUiThread
                 movieProgress.visibility = View.GONE
-                movieStatus.text = "Search nahi ho saka: ${error.message}"
+                if (movieSearchResults.isEmpty()) movieStatus.text = "Search nahi ho saka: ${error.message}"
             }
         }
     }

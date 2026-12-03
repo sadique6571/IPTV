@@ -345,6 +345,8 @@ class MainActivity : Activity() {
     internal var playingMovieHeaders: Map<String, String> = emptyMap()
     private var savedMoviePosition = 0L
     internal var movieSearchRequest = 0
+    internal var movieSearchTask: java.util.concurrent.Future<*>? = null
+    internal val movieSearchWorker = Executors.newSingleThreadExecutor()
     internal lateinit var movieSearchFilters: LinearLayout
     internal var movieSearchFilter = MovieSearchFilter.ALL
     internal var movieSearchResults = emptyList<MovieBox.Movie>()
@@ -2019,6 +2021,7 @@ class MainActivity : Activity() {
         // Never leak the update download dialog across a rotation/destroy.
         updateDownloadDialog?.dismiss()
         updateDownloadDialog = null
+        movieSearchWorker.shutdownNow()
         imports.shutdownNow()
         posterWorker.shutdownNow()
         catalogWorker.shutdownNow()

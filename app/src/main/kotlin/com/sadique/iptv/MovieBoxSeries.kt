@@ -282,26 +282,35 @@ internal fun MovieBox.episodeStreams(
             EpisodeFetchResult(out, notice, hadItems)
         }
     }
-    // All six fetches start together (as before), but the play-info
-    // result is awaited first: its first play id lets the caption fetch
-    // start while the resource pages are still running, instead of
-    // after them.
-    val episodeFutures = episodeTasks.map { task -> movieBoxFetchPool.submit(Callable<EpisodeFetchResult> { task() }) }
-    val playInfoResult = awaitFutureOrNull(episodeFutures[0])
-    val captionFuture = captionFutureFor(playInfoResult?.streams.orEmpty(), details.movie.subjectId, details.detailPath)
-    val pageResults = (1..5).map { awaitFutureOrNull(episodeFutures[it]) }
+    // Start the first resource page alongside play-info. Further pages
+    // are only needed if both primary sources fail to return a stream.
+    val playInfoFuture = movieBoxFetchPool.submit(Callable { episodeTasks[0]() })
+    val firstPage = movieBoxFetchPool.submit(Callable { episodeTasks[1]() })
+    val playInfoResult = awaitFutureOrNull(playInfoFuture)
     if (playInfoResult != null) {
         if (playInfoResult.notice) providerSentNotice = true
         for (stream in playInfoResult.streams) add(stream)
     }
-    if (found.isEmpty()) {
-        for (pageIndex in 1..5) {
-            val pageResult = pageResults[pageIndex - 1] ?: continue
-            if (!pageResult.hadItems) break
-            if (pageResult.notice) providerSentNotice = true
-            if (pageResult.streams.isEmpty()) continue
-            for (stream in pageResult.streams) add(stream)
-            break
+    val captionFuture = captionFutureFor(found, details.movie.subjectId, details.detailPath)
+    if (found.isNotEmpty()) {
+        firstPage.cancel(true)
+    } else {
+        val firstResult = awaitFutureOrNull(firstPage)
+        if (firstResult?.notice == true) providerSentNotice = true
+        for (stream in firstResult?.streams.orEmpty()) add(stream)
+        if (found.isEmpty() && firstResult?.hadItems != false) {
+            val remaining = episodeTasks.drop(2).map { task -> movieBoxFetchPool.submit(Callable { task() }) }
+            try {
+                for (future in remaining) {
+                    val result = awaitFutureOrNull(future) ?: continue
+                    if (!result.hadItems) break
+                    if (result.notice) providerSentNotice = true
+                    for (stream in result.streams) add(stream)
+                    if (found.isNotEmpty()) break
+                }
+            } finally {
+                for (future in remaining) if (!future.isDone) future.cancel(true)
+            }
         }
     }
     // 4. Title-level play-info as a last resort, S1 E1 only: some
