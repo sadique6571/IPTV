@@ -3,6 +3,7 @@ package com.sadique.iptv
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Callable
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -281,15 +282,21 @@ internal fun MovieBox.episodeStreams(
             EpisodeFetchResult(out, notice, hadItems)
         }
     }
-    val (episodeResults, _) = fetchAllParallel(episodeTasks)
-    val playInfoResult = episodeResults[0]
+    // All six fetches start together (as before), but the play-info
+    // result is awaited first: its first play id lets the caption fetch
+    // start while the resource pages are still running, instead of
+    // after them.
+    val episodeFutures = episodeTasks.map { task -> movieBoxFetchPool.submit(Callable<EpisodeFetchResult> { task() }) }
+    val playInfoResult = awaitFutureOrNull(episodeFutures[0])
+    val captionFuture = captionFutureFor(playInfoResult?.streams.orEmpty(), details.movie.subjectId, details.detailPath)
+    val pageResults = (1..5).map { awaitFutureOrNull(episodeFutures[it]) }
     if (playInfoResult != null) {
         if (playInfoResult.notice) providerSentNotice = true
         for (stream in playInfoResult.streams) add(stream)
     }
     if (found.isEmpty()) {
         for (pageIndex in 1..5) {
-            val pageResult = episodeResults[pageIndex] ?: continue
+            val pageResult = pageResults[pageIndex - 1] ?: continue
             if (!pageResult.hadItems) break
             if (pageResult.notice) providerSentNotice = true
             if (pageResult.streams.isEmpty()) continue
@@ -346,7 +353,12 @@ internal fun MovieBox.episodeStreams(
     }
     // No runtime filter here: episode lengths vary too much for the
     // movie-style duration check.
-    val captioned = attachEnglishCaptions(found, details.movie.subjectId, details.detailPath)
+    // The caption ran alongside the resource pages. When play-info had
+    // no play id (H5/title streams may still have one), try once more
+    // from the final list — capped, as above.
+    val captionUrl = awaitCaption(captionFuture)
+        ?: if (captionFuture == null) awaitCaption(captionFutureFor(found, details.movie.subjectId, details.detailPath)) else null
+    val captioned = found.withCaption(captionUrl)
     return captioned.sortedWith(
         compareByDescending<MovieBox.MovieStream> { it.resolution }
             .thenBy { it.isDash } // direct mp4 before DASH at the same resolution
