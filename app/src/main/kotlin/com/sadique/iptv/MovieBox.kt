@@ -3,6 +3,8 @@ package com.sadique.iptv
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Base64
+import android.util.LruCache
+import android.os.SystemClock
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -84,7 +86,7 @@ internal class MovieBox(context: Context) {
 
     data class Dub(val subjectId: String, val language: String, val label: String)
 
-    data class Subtitle(val name: String, val url: String)
+    data class Subtitle(val name: String, val url: String, val subRipFallback: Boolean = false)
 
     data class Details(
         val movie: Movie,
@@ -464,6 +466,8 @@ internal class MovieBox(context: Context) {
         return out
     }
 
+    private val captionCache = LruCache<String, Pair<String, Long>>(48)
+
     /**
      * English subtitle (.srt) for one resolved stream, from the web
      * player's caption endpoint — the same source the website's own
@@ -478,6 +482,9 @@ internal class MovieBox(context: Context) {
         val url = "https://themoviebox.xyz/wefeed-h5api-bff/subject/caption" +
             "?format=MP4&id=${urlEncode(streamId)}&subjectId=${urlEncode(subjectId)}" +
             "&detailPath=${urlEncode(detailPath)}"
+        captionCache.get(url)?.let { (cached, timestamp) ->
+            if (SystemClock.elapsedRealtime() - timestamp < DETAILS_CACHE_TTL_MS) return cached
+        }
         val text = try {
             val connection = URL(url).openConnection() as HttpURLConnection
             try {
@@ -509,9 +516,13 @@ internal class MovieBox(context: Context) {
         } ?: return null
         for (i in 0 until captions.length()) {
             val cap = captions.optJSONObject(i) ?: continue
-            if (!cap.optString("lan", "").equals("en", ignoreCase = true)) continue
+            val language = cap.optString("lan").trim().lowercase().replace('_', '-')
+            if (language !in setOf("en", "eng", "english") && !language.startsWith("en-")) continue
             val capUrl = cap.optString("url", "").orEmpty()
-            if (capUrl.isNotEmpty() && capUrl.startsWith("http")) return capUrl
+            if (capUrl.startsWith("https://") || capUrl.startsWith("http://")) {
+                captionCache.put(url, capUrl to SystemClock.elapsedRealtime())
+                return capUrl
+            }
         }
         return null
     }
@@ -1284,6 +1295,9 @@ internal fun awaitCaption(future: Future<String?>?): String? {
     if (future == null) return null
     return try {
         future.get(CAPTION_WAIT_MS, TimeUnit.MILLISECONDS)
+    } catch (e: InterruptedException) {
+        Thread.currentThread().interrupt()
+        throw IOException("Interrupted while loading captions", e)
     } catch (_: Exception) {
         future.cancel(true)
         null

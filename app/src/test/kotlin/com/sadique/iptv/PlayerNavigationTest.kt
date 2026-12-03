@@ -30,6 +30,14 @@ class PlayerNavigationTest {
     private lateinit var controller: ActivityController<MainActivity>
     private lateinit var activity: MainActivity
 
+    @Test fun movieBoxCaptionSupportsSignedUrlsAndExplicitFormats() {
+        val signed = MovieBox.Subtitle("English", "https://example.com/captions?id=42#caption", subRipFallback = true)
+        assertEquals("application/x-subrip", subtitleConfigFor(signed)?.mimeType)
+        val vtt = signed.copy(url = "https://example.com/caption.VTT?token=abc#caption")
+        assertEquals("text/vtt", subtitleConfigFor(vtt)?.mimeType)
+        assertNull(subtitleConfigFor(signed.copy(subRipFallback = false)))
+    }
+
     @Before fun launch() {
         val app = RuntimeEnvironment.getApplication()
         val tv = (app.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION

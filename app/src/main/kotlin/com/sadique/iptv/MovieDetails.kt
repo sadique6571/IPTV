@@ -102,27 +102,12 @@ internal fun MainActivity.resumeMovie(entry: MovieStore.ContinueEntry, fullscree
     message.text = "Resume load ho raha hai…"
     imports.execute {
         try {
+            val seasonsFuture = if (entry.isSeries) movieBox.seasonsAsync(entry.subjectId) else null
             val details = movieBox.details(entry.subjectId)
-            // Series resume: seasons are independent of the streams, so
-            // start them on the fetch pool now and collect them after —
-            // instead of paying for them after the streams resolve.
-            // A failure here must not break the resume, so Prev/Next
-            // and Up Next just fall back to no season info, like after
-            // Play from the details screen. Without seasons, Next stayed
-            // hidden after a Continue Watching resume.
-            val seasonsFuture = if (entry.isSeries) movieBox.seasonsAsync(details.movie.subjectId) else null
             val streams = if (entry.isSeries) {
                 movieBox.episodeStreams(details, entry.season, entry.episode)
             } else {
                 movieBox.streams(details)
-            }
-            val seasons = try {
-                seasonsFuture?.get() ?: emptyList()
-            } catch (e: InterruptedException) {
-                Thread.currentThread().interrupt()
-                emptyList()
-            } catch (_: Exception) {
-                emptyList()
             }
             runOnUiThread {
                 if (isDestroyed || request != movieResumeRequest) return@runOnUiThread
@@ -146,7 +131,6 @@ internal fun MainActivity.resumeMovie(entry: MovieStore.ContinueEntry, fullscree
                 // switcher offers these after a resume, same as after
                 // picking a quality on the details screen.
                 currentMovieStreams = streams
-                if (entry.isSeries && !fromDetails) currentSeriesSeasons = seasons
                 selectedQuality = stream.resolution
                 currentSubtitle = subtitleForStream(stream, details)
                 playMovieStream(
@@ -159,9 +143,22 @@ internal fun MainActivity.resumeMovie(entry: MovieStore.ContinueEntry, fullscree
                     episodeSeason = if (entry.isSeries) entry.season else 0,
                     episodeNumber = if (entry.isSeries) entry.episode else 0,
                     dubs = details.audioDubs(),
-                    seriesSeasons = seasons,
+                    seriesSeasons = currentSeriesSeasons.takeIf {
+                        fromDetails && currentMovieDetails?.movie?.subjectId == entry.subjectId
+                    }.orEmpty(),
                 )
                 applyFullScreen(fullscreenOnSuccess)
+            }
+            if (seasonsFuture != null) {
+                val seasons = runCatching { awaitFutureOrNull(seasonsFuture) }.getOrNull().orEmpty()
+                if (seasons.isNotEmpty()) runOnUiThread {
+                    if (isDestroyed || request != movieResumeRequest ||
+                        playingMovie?.subjectId != entry.subjectId
+                    ) return@runOnUiThread
+                    playingSeriesSeasons = seasons
+                    if (currentMovieDetails?.movie?.subjectId == entry.subjectId) currentSeriesSeasons = seasons
+                    applyControlVisibility()
+                }
             }
         } catch (error: IOException) {
             runOnUiThread {
@@ -906,6 +903,7 @@ internal fun MainActivity.switchMovieQuality(resolution: Int) {
         return
     }
     selectedQuality = resolution
+    currentSubtitle = subtitleForStream(stream, currentMovieDetails?.takeIf { it.movie.subjectId == movie.subjectId })
     val position = playerController?.position() ?: 0L
     playMovieStream(movie, stream.url, stream.headers, position, playingEpisodeSeason, playingEpisodeEpisode, playingDubs, playerController?.wantsPlayback == true)
 }
@@ -928,8 +926,8 @@ internal fun MainActivity.subtitleForStream(
     stream: MovieBox.MovieStream,
     details: MovieBox.Details?,
 ): MovieBox.Subtitle? =
-    stream.subtitleUrl.takeIf { it.isNotEmpty() }?.let { MovieBox.Subtitle("English", it) }
-        ?: details?.subtitles?.englishSubtitle()
+    stream.subtitleUrl.takeIf { it.isNotEmpty() }?.let { MovieBox.Subtitle("English", it, subRipFallback = true) }
+        ?: details?.takeUnless { it.movie.isSeries }?.subtitles?.englishSubtitle()
 
 
 /** CC on/off for the playing title (player CC button). */
