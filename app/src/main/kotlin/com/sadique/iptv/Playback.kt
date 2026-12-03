@@ -224,7 +224,7 @@ internal fun MainActivity.applyControlVisibility() {
     moviePrevButton.contentDescription = if (channel) "Previous channel" else "Previous episode"
     movieNextButton.contentDescription = if (channel) "Next channel" else "Next episode"
     movieAudioButton.visibility = if (movie) View.VISIBLE else View.GONE
-    movieCCButton.visibility = if (movie && currentSubtitle != null ||
+    movieCCButton.visibility = if (movie && hasMovieCaptions() ||
         live && playerController?.hasCaptionTracks() == true
     ) View.VISIBLE else View.GONE
     if (movie) updateCCButton() else {

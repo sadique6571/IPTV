@@ -912,11 +912,16 @@ internal fun MainActivity.switchMovieQuality(resolution: Int) {
 /** English subtitle for CC (the user wants English only): the first
  * subtitle whose language name is English/en. */
 internal fun List<MovieBox.Subtitle>.englishSubtitle(): MovieBox.Subtitle? =
-    firstOrNull {
-        val name = it.name.trim().lowercase()
-        name == "english" || name == "en" || name == "eng" ||
-            name.startsWith("en-") || name.startsWith("english ")
-    }
+    firstOrNull { isEnglishCaption(it.name) }
+
+internal fun isEnglishCaption(language: String?): Boolean {
+    val name = language.orEmpty().trim().lowercase().replace('_', '-')
+    return name == "english" || name == "en" || name == "eng" ||
+        name.startsWith("en-") || name.startsWith("english ")
+}
+
+internal fun MainActivity.hasMovieCaptions() =
+    currentSubtitle != null || playerController?.englishCaptionOverride() != null
 
 /** Subtitle for the stream about to play: the English caption fetched
  * for this episode/title at resolve time (first), else the title's
@@ -932,7 +937,7 @@ internal fun MainActivity.subtitleForStream(
 
 /** CC on/off for the playing title (player CC button). */
 internal fun MainActivity.toggleSubtitles() {
-    if (currentSubtitle == null) return
+    if (!hasMovieCaptions()) return
     subtitlesEnabled = !subtitlesEnabled
     playerController?.applySubtitlesEnabled(subtitlesEnabled)
     updateCCButton()
@@ -1145,7 +1150,7 @@ internal class PlayerPopupMenu(private val activity: MainActivity, val anchor: V
  * and background toggle, all applied live while the popup stays
  * open (Back closes it). */
 internal fun MainActivity.showSubtitlePopup(anchor: View) {
-    if (currentSubtitle == null) return
+    if (!hasMovieCaptions()) return
     val popup = PlayerPopupMenu(this, anchor)
     lateinit var preview: TextView
     popup.onRefresh = {
@@ -1156,7 +1161,7 @@ internal fun MainActivity.showSubtitlePopup(anchor: View) {
         } else null
     }
     // Live preview of the subtitle style (the demo's line).
-    preview = label("Tum yahan kya kar rahe ho?", 16, Color.WHITE).apply {
+    preview = label("English subtitle preview", 16, Color.WHITE).apply {
         gravity = Gravity.CENTER
         setPadding(dp(10), dp(8), dp(10), dp(8))
     }

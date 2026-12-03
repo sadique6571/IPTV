@@ -183,6 +183,7 @@ internal fun MovieBox.episodeStreams(
             )
         }
     }
+    val detectorCaption = episodeEnglishCaption(detectors, season, episode)
     // 2 + 3 in parallel — the se/ep play-info call and the resource
     // pages are independent; sequentially they cost up to 6x one call's
     // latency. Each task returns its streams, whether it saw the notice
@@ -285,17 +286,17 @@ internal fun MovieBox.episodeStreams(
     // Start the first resource page alongside play-info. Further pages
     // are only needed if both primary sources fail to return a stream.
     val playInfoFuture = movieBoxFetchPool.submit(Callable { episodeTasks[0]() })
-    val firstPage = movieBoxFetchPool.submit(Callable { episodeTasks[1]() })
+    val firstPage = if (found.isEmpty()) movieBoxFetchPool.submit(Callable { episodeTasks[1]() }) else null
     val playInfoResult = awaitFutureOrNull(playInfoFuture)
     if (playInfoResult != null) {
         if (playInfoResult.notice) providerSentNotice = true
         for (stream in playInfoResult.streams) add(stream)
     }
-    val captionFuture = captionFutureFor(found, details.movie.subjectId, details.detailPath)
+    val captionFuture = if (detectorCaption == null) captionFutureFor(playInfoResult?.streams.orEmpty(), details.movie.subjectId, details.detailPath) else null
     if (found.isNotEmpty()) {
-        firstPage.cancel(true)
+        firstPage?.cancel(true)
     } else {
-        val firstResult = awaitFutureOrNull(firstPage)
+        val firstResult = firstPage?.let { awaitFutureOrNull(it) }
         if (firstResult?.notice == true) providerSentNotice = true
         for (stream in firstResult?.streams.orEmpty()) add(stream)
         if (found.isEmpty() && firstResult?.hadItems != false) {
@@ -365,7 +366,7 @@ internal fun MovieBox.episodeStreams(
     // The caption ran alongside the resource pages. When play-info had
     // no play id (H5/title streams may still have one), try once more
     // from the final list — capped, as above.
-    val captionUrl = awaitCaption(captionFuture)
+    val captionUrl = detectorCaption ?: awaitCaption(captionFuture)
         ?: if (captionFuture == null) awaitCaption(captionFutureFor(found, details.movie.subjectId, details.detailPath)) else null
     val captioned = found.withCaption(captionUrl)
     return captioned.sortedWith(
@@ -410,6 +411,34 @@ internal fun matchesEpisode(item: JSONObject, parent: JSONObject?, season: Int, 
     }
     return number("se", "season", "seasonNumber") == season &&
         number("ep", "episode", "episodeNumber") == episode
+}
+
+internal fun episodeEnglishCaption(detectors: JSONArray?, season: Int, episode: Int): String? {
+    if (detectors == null) return null
+    val requested = JSONObject().put("se", season).put("ep", episode)
+    fun caption(row: JSONObject, parent: JSONObject?): String? {
+        if (!matchesEpisode(row, parent, season, episode)) return null
+        val captions = row.optJSONArray("extCaptions") ?: return null
+        for (i in 0 until captions.length()) {
+            val track = captions.optJSONObject(i) ?: continue
+            if (!matchesEpisode(track, requested, season, episode)) continue
+            if (!isEnglishCaption(track.optString("lan")) && !isEnglishCaption(track.optString("lanName"))) continue
+            val url = track.optString("url").trim()
+            if ((url.startsWith("https://") || url.startsWith("http://")) &&
+                "aa348f2541d13ffe" !in url && track.optLong("size") !in 1..50) return url
+        }
+        return null
+    }
+    for (i in 0 until detectors.length()) {
+        val row = detectors.optJSONObject(i) ?: continue
+        caption(row, null)?.let { return it }
+        val resolutions = row.optJSONArray("resolutionList") ?: continue
+        for (j in 0 until resolutions.length()) {
+            val child = resolutions.optJSONObject(j) ?: continue
+            caption(child, row)?.let { return it }
+        }
+    }
+    return null
 }
 
 internal fun sameEpisodeFile(detector: JSONObject, row: JSONObject, season: Int, episode: Int): Boolean {
