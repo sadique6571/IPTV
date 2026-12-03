@@ -75,6 +75,8 @@ internal class PlayerController(
     private var liveChannel = false
     private var timeShift: LiveTimeShift? = null
     private var bufferUri: Uri? = null
+    private var bufferPositionMs = 0L
+    private var bufferSwapped = false
     private var wantsBufferedPlayback = false
     private var timeShiftGeneration = 0
     private var nativeLiveError = false
@@ -402,6 +404,7 @@ internal class PlayerController(
             retryHandler.removeCallbacks(bufferTimeout)
             if (timeShift == null) beginTimeShift(active)
         } else {
+            if (timeShift != null && bufferUri != null && !bufferSwapped) swapToBuffer(active)
             active.play()
             if (nativeLiveError) {
                 nativeLiveError = false
@@ -409,6 +412,24 @@ internal class PlayerController(
             }
         }
         return active.playWhenReady
+    }
+
+    /** Swaps the player onto the saved live-TV buffer at the given
+     * position (the pause point by default). Called when the user
+     * resumes or seeks — NOT when the buffer becomes ready — so
+     * pausing itself never reloads the video (the "jhatka" on pause).
+     * The buffer keeps recording in the background until then. */
+    private fun swapToBuffer(active: ExoPlayer, positionMs: Long = bufferPositionMs) {
+        val uri = bufferUri ?: return
+        selectTrack(null)
+        val item = MediaItem.Builder().setUri(uri).setMimeType(MimeTypes.APPLICATION_M3U8)
+            .setLiveConfiguration(MediaItem.LiveConfiguration.Builder()
+                .setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build())
+            .build()
+        active.setMediaItem(item, positionMs)
+        active.prepare()
+        bufferSwapped = true
+        retryCount = 0
     }
 
     private fun beginTimeShift(active: ExoPlayer) {
@@ -423,15 +444,15 @@ internal class PlayerController(
                         generation != timeShiftGeneration
                     ) return@post
                     bufferUri = uri
-                    selectTrack(null)
-                    val item = MediaItem.Builder().setUri(uri).setMimeType(MimeTypes.APPLICATION_M3U8)
-                        .setLiveConfiguration(MediaItem.LiveConfiguration.Builder()
-                            .setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build())
-                        .build()
-                    active.setMediaItem(item, position)
-                    active.prepare()
-                    active.playWhenReady = wantsBufferedPlayback
-                    retryCount = 0
+                    bufferPositionMs = position
+                    // Do NOT swap while the user is still paused: the
+                    // swap re-prepares the player and the video jumps.
+                    // The buffer keeps recording; the swap happens when
+                    // the user resumes or seeks (swapToBuffer).
+                    if (wantsBufferedPlayback) {
+                        swapToBuffer(active)
+                        active.playWhenReady = true
+                    }
                     events.onLiveBufferChanged(if (wantsBufferedPlayback) "Playing saved live TV" else "Paused · saving live TV")
                 }
             },
@@ -471,6 +492,8 @@ internal class PlayerController(
         timeShift?.close()
         timeShift = null
         bufferUri = null
+        bufferPositionMs = 0L
+        bufferSwapped = false
         wantsBufferedPlayback = false
         nativeLiveError = false
         bufferedQualityLabel = null
@@ -482,7 +505,15 @@ internal class PlayerController(
 
 
     fun seekTo(positionMs: Long) {
-        player?.seekTo(positionMs)
+        val active = player ?: return
+        // Seeking live TV needs the saved buffer — swap onto it first
+        // (at the seek target) instead of seeking the live stream,
+        // which cannot go back.
+        if (timeShift != null && bufferUri != null && !bufferSwapped) {
+            swapToBuffer(active, positionMs)
+            return
+        }
+        active.seekTo(positionMs)
     }
 
     val wantsPlayback get() = if (timeShift != null && bufferUri == null) wantsBufferedPlayback
