@@ -100,7 +100,7 @@ internal fun MainActivity.showLiveRecovery() {
     linkMovieStrip(listOf(retry, browse))
     liveRecoveryActions = panel
     screen.addView(panel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-    if (isTv && (fullScreen || playerPane.hasFocus())) retry.requestFocus()
+    if (isTv && (fullScreen || screen.hasFocus() || overlayBar.hasFocus())) retry.requestFocus()
 }
 
 internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true, restart: Boolean = false) {

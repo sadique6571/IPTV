@@ -2161,9 +2161,19 @@ class MainActivity : Activity() {
         playerMenu?.let { return if (it.handleKey(event)) true else super.dispatchKeyEvent(event) }
         if (moviesOpen && initialDetailsFocusPending && event.action == KeyEvent.ACTION_DOWN &&
             event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER) initialDetailsFocusPending = false
-        if (liveRecoveryActions?.hasFocus() == true && (!fullScreen ||
-                event.keyCode !in listOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN))) {
-            return super.dispatchKeyEvent(event)
+        liveRecoveryActions?.takeIf { it.hasFocus() }?.let { panel ->
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        val step = if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1
+                        val index = (panel.indexOfChild(currentFocus) + step).coerceIn(0, panel.childCount - 1)
+                        panel.getChildAt(index).requestFocus()
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> if (!fullScreen) return super.dispatchKeyEvent(event)
+                else -> return super.dispatchKeyEvent(event)
+            }
         }
         if (moveTvMovieFocus(event) || moveLiveFocus(event)) return true
         val vertical = event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
