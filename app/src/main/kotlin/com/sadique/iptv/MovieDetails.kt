@@ -476,8 +476,19 @@ internal fun MainActivity.loadSeriesSeasons(subjectId: String? = null, preferred
     setMovieDetailsAction("Seasons load ho rahe hain…")
     imports.execute {
         try {
+            // Seasons need only the subjectId, so start them on the
+            // fetch pool before details resolve — instead of paying for
+            // them after.
+            val seasonsFuture = movieBox.seasonsAsync(id)
             val details = currentMovieDetails?.takeIf { it.movie.subjectId == id } ?: movieBox.details(id)
-            val seasons = movieBox.seasons(details.movie.subjectId)
+            val seasons = try {
+                seasonsFuture.get()
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("Interrupted", e)
+            } catch (_: Exception) {
+                emptyList()
+            }
             runOnUiThread {
                 if (isDestroyed || request != movieSeasonsRequest) return@runOnUiThread
                 currentPlayTitle = details.movie.title
