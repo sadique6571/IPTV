@@ -116,6 +116,16 @@ private fun longKeys(obj: JSONObject, vararg keys: String): Long {
     return 0L
 }
 
+/** One parallel episode fetch (se/ep play-info or one resource page):
+ * its streams, whether it saw the provider's notice clip, and whether
+ * the API returned any items at all (an empty page means no later pages
+ * exist — the old sequential loop stopped there). */
+private data class EpisodeFetchResult(
+    val streams: List<MovieBox.MovieStream>,
+    val notice: Boolean,
+    val hadItems: Boolean,
+)
+
 /** Playable streams for one episode, best first. The details overload
  * reuses detectors the caller already fetched (no second details call). */
 internal fun MovieBox.episodeStreams(subjectId: String, season: Int, episode: Int): List<MovieBox.MovieStream> =
@@ -172,89 +182,120 @@ internal fun MovieBox.episodeStreams(
             )
         }
     }
-    // 2. play-info/v2 with se/ep — DASH manifest or a direct file.
-    try {
-        val playInfo = request(
-            "GET",
-            "$BASE/subject-api/play-info/v2?subjectId=${urlEncode(details.movie.subjectId)}&se=$season&ep=$episode",
-            null,
-        )
-        val playStreams = playInfo.optJSONArray("streams")
-        if (playStreams != null) {
-            val displayRes = playInfo.optString("displayResolutions", "")
-            for (i in 0 until playStreams.length()) {
-                val row = playStreams.optJSONObject(i) ?: continue
-                if (isDeprecationNoticeUrl(row.optString("url"))) providerSentNotice = true
-                parsePlayInfoStream(row, displayRes)?.let { add(it) }
-            }
-        }
-    } catch (_: IOException) {
-        // play-info is a fallback source — detectors may already have files.
-    }
-    // 3. Resource list with se/ep (+ recovery for placeholder links).
-    // Paginated: the API may ignore the se/ep filter, and a long series
-    // has far more than one page of files — the wanted episode's files
-    // may sit on page 2+. Stop as soon as the episode is found.
-    try {
-        for (page in 1..5) {
-            if (found.isNotEmpty()) break
-            val resData = request(
+    // 2 + 3 in parallel — the se/ep play-info call and the resource
+    // pages are independent; sequentially they cost up to 6x one call's
+    // latency. Each task returns its streams, whether it saw the notice
+    // clip, and whether the API returned any items at all. The merge
+    // below keeps the old order and the old early-stop rules: play-info
+    // first, then resource pages up to the first page that contributed —
+    // and only when nothing was found yet.
+    val episodeTasks = mutableListOf<() -> EpisodeFetchResult>()
+    episodeTasks += {
+        val out = mutableListOf<MovieBox.MovieStream>()
+        var notice = false
+        try {
+            val playInfo = request(
                 "GET",
-                "$BASE/subject-api/resource?subjectId=${urlEncode(details.movie.subjectId)}&se=$season&ep=$episode&page=$page&perPage=20",
+                "$BASE/subject-api/play-info/v2?subjectId=${urlEncode(details.movie.subjectId)}&se=$season&ep=$episode",
                 null,
             )
-            val items = resData.optJSONArray("list") ?: break
-            if (items.length() == 0) break
-            for (i in 0 until items.length()) {
-                val item = items.optJSONObject(i) ?: continue
-                // The API may ignore the se/ep filter — check client-side.
-                if (!matchesEpisode(item, null, season, episode)) continue
-                val resourceId = idString(item, "resourceId", "id").orEmpty()
-                if (resourceId.isNotBlank() && detectors != null) {
-                    for (index in 0 until detectors.length()) {
-                        val detector = detectors.optJSONObject(index) ?: continue
-                        if (!sameEpisodeFile(detector, item, season, episode)) continue
-                        parseEpisodeDetectorItem(detector, item, season, episode, fileReferer)?.let { add(it) }
+            val playStreams = playInfo.optJSONArray("streams")
+            if (playStreams != null) {
+                val displayRes = playInfo.optString("displayResolutions", "")
+                for (i in 0 until playStreams.length()) {
+                    val row = playStreams.optJSONObject(i) ?: continue
+                    if (isDeprecationNoticeUrl(row.optString("url"))) notice = true
+                    parsePlayInfoStream(row, displayRes)?.let { out += it }
+                }
+            }
+        } catch (_: IOException) {
+            // play-info is a fallback source — detectors may already have files.
+        }
+        EpisodeFetchResult(out, notice, hadItems = true)
+    }
+    for (page in 1..5) {
+        episodeTasks += {
+            val out = mutableListOf<MovieBox.MovieStream>()
+            var notice = false
+            var hadItems = false
+            try {
+                val resData = request(
+                    "GET",
+                    "$BASE/subject-api/resource?subjectId=${urlEncode(details.movie.subjectId)}&se=$season&ep=$episode&page=$page&perPage=20",
+                    null,
+                )
+                val items = resData.optJSONArray("list")
+                hadItems = items != null && items.length() > 0
+                if (items != null) {
+                    for (i in 0 until items.length()) {
+                        val item = items.optJSONObject(i) ?: continue
+                        // The API may ignore the se/ep filter — check client-side.
+                        if (!matchesEpisode(item, null, season, episode)) continue
+                        val resourceId = idString(item, "resourceId", "id").orEmpty()
+                        if (resourceId.isNotBlank() && detectors != null) {
+                            for (index in 0 until detectors.length()) {
+                                val detector = detectors.optJSONObject(index) ?: continue
+                                if (!sameEpisodeFile(detector, item, season, episode)) continue
+                                parseEpisodeDetectorItem(detector, item, season, episode, fileReferer)?.let { out += it }
+                            }
+                        }
+                        val parsed = parseEpisodeDetectorItem(item, item, season, episode, fileReferer)
+                        if (parsed != null) {
+                            out += parsed
+                            continue
+                        }
+                        val link = item.optString("resourceLink", item.optString("url", "")).orEmpty()
+                        if (!isDeprecationNoticeUrl(link)) continue
+                        notice = true
+                        if (resourceId.isEmpty()) continue
+                        // Exact season/episode first; the position endpoint
+                        // often returns the recovered file without se/ep tags
+                        // (0/0), which the exact check rejects — the same
+                        // reason movies (se/ep 0) recover and episodes don't.
+                        // resourceId already pins the exact file, so an
+                        // untagged recovery is safe to accept.
+                        (recoverResource(
+                            details.movie.subjectId,
+                            resourceId,
+                            link,
+                            longValue(item, "resolution").toInt(),
+                            item.optString("codecName", item.optString("codec", "")),
+                            longValue(item, "size"),
+                            season,
+                            episode,
+                        ) ?: recoverResource(
+                            details.movie.subjectId,
+                            resourceId,
+                            link,
+                            longValue(item, "resolution").toInt(),
+                            item.optString("codecName", item.optString("codec", "")),
+                            longValue(item, "size"),
+                            0,
+                            0,
+                        ))?.let { out += it }
                     }
                 }
-                val parsed = parseEpisodeDetectorItem(item, item, season, episode, fileReferer)
-                if (parsed != null) {
-                    add(parsed)
-                    continue
-                }
-                val link = item.optString("resourceLink", item.optString("url", "")).orEmpty()
-                if (!isDeprecationNoticeUrl(link)) continue
-                providerSentNotice = true
-                if (resourceId.isEmpty()) continue
-                // Exact season/episode first; the position endpoint
-                // often returns the recovered file without se/ep tags
-                // (0/0), which the exact check rejects — the same
-                // reason movies (se/ep 0) recover and episodes don't.
-                // resourceId already pins the exact file, so an
-                // untagged recovery is safe to accept.
-                (recoverResource(
-                    details.movie.subjectId,
-                    resourceId,
-                    link,
-                    longValue(item, "resolution").toInt(),
-                    item.optString("codecName", item.optString("codec", "")),
-                    longValue(item, "size"),
-                    season,
-                    episode,
-                ) ?: recoverResource(
-                    details.movie.subjectId,
-                    resourceId,
-                    link,
-                    longValue(item, "resolution").toInt(),
-                    item.optString("codecName", item.optString("codec", "")),
-                    longValue(item, "size"),
-                    0,
-                    0,
-                ))?.let { add(it) }
+            } catch (_: IOException) {
+                // Best-effort fallback — return what was collected so far.
             }
+            EpisodeFetchResult(out, notice, hadItems)
         }
-    } catch (_: IOException) {
-        // Same: best-effort fallback.
+    }
+    val (episodeResults, _) = fetchAllParallel(episodeTasks)
+    val playInfoResult = episodeResults[0]
+    if (playInfoResult != null) {
+        if (playInfoResult.notice) providerSentNotice = true
+        for (stream in playInfoResult.streams) add(stream)
+    }
+    if (found.isEmpty()) {
+        for (pageIndex in 1..5) {
+            val pageResult = episodeResults[pageIndex] ?: continue
+            if (!pageResult.hadItems) break
+            if (pageResult.notice) providerSentNotice = true
+            if (pageResult.streams.isEmpty()) continue
+            for (stream in pageResult.streams) add(stream)
+            break
+        }
     }
     // 4. Title-level play-info as a last resort, S1 E1 only: some
     // single-episode / movie-like series attach their only file to
