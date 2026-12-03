@@ -336,6 +336,37 @@ class PlayerNavigationTest {
         assertFocused(list.findViewWithTag(channel.key))
     }
 
+    @Test fun backupErrorOffersChannelListAndRestoresTheSelectedRow() = with(activity) {
+        val channel = Channel("Drama", "General", "")
+        verifiedChannels = listOf(channel)
+        populate()
+        play(channel)
+        applyFullScreen(true)
+        showLiveRecovery()
+        layout()
+        val actions = requireNotNull(liveRecoveryActions)
+        assertSame(actions.getChildAt(0), currentFocus)
+        arrow(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertSame(actions.getChildAt(1), currentFocus)
+        currentFocus!!.performClick()
+        layout()
+        assertFalse(fullScreen)
+        assertNull(liveRecoveryActions)
+        assertFocused(list.findViewWithTag(channel.key))
+    }
+
+    @Test fun partialEpisodeMarkersSurviveStartingAnotherEpisode() = with(activity) {
+        val first = MovieStore.ContinueEntry("show", "Show", "", 30_000L, 60_000L, 720, 1, 1, 1, true)
+        movieStore.saveProgress(first, false, emptyList())
+        movieStore.saveProgress(first.copy(episode = 2, positionMs = 15_000L), false, emptyList())
+        val restored = MovieStore(this)
+        assertEquals(0.5f, restored.episodeProgress("show", 1, 1), 0f)
+        assertEquals(0.25f, restored.episodeProgress("show", 1, 2), 0f)
+        restored.markEpisodeWatched("show", 1, 1)
+        assertEquals(0f, restored.episodeProgress("show", 1, 1), 0f)
+        assertTrue("1" in restored.watchedEpisodes("show", 1))
+    }
+
     @Test fun optionButtonTogglesAndAllowsRemoteSelection() = with(activity) {
         val channel = Channel("First", "General", "")
         currentMatches = listOf(channel)

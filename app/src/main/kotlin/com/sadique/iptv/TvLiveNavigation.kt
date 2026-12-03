@@ -19,6 +19,7 @@ internal fun MainActivity.moveLiveFocus(event: KeyEvent): Boolean {
     val controls = listOf(playPauseButton, seekBackButton, seekForwardButton, seekBar,
         moviePrevButton, movieNextButton, movieCCButton, movieQualityButton, goLiveButton, fullscreenButton)
         .filter { it.isShown && it.isEnabled }
+    val recovery = liveRecoveryActions?.getChildAt(0)
     fun move(view: View?) = view?.takeIf { it.isShown && it.isEnabled }?.requestFocus() == true
     fun adjacent(items: List<View>, index: Int, step: Int) = move(items[(index + step).coerceIn(items.indices)])
     val header = headers.indexOf(focus)
@@ -43,7 +44,7 @@ internal fun MainActivity.moveLiveFocus(event: KeyEvent): Boolean {
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 if (focus === channelSearchInput && channelSearchInput.selectionEnd >= channelSearchInput.length()) return move(categoryButton)
-                if (focus === categoryButton) return move(favButton) || move(controls.firstOrNull())
+                if (focus === categoryButton) return move(recovery) || move(favButton) || move(controls.firstOrNull())
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> if (focus === categoryButton) return move(channelSearchInput)
         }
@@ -56,7 +57,7 @@ internal fun MainActivity.moveLiveFocus(event: KeyEvent): Boolean {
         when (key) {
             KeyEvent.KEYCODE_DPAD_LEFT -> return move(row)
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (heart) move(controls.firstOrNull() ?: favButton)
+                if (heart) move(recovery ?: controls.firstOrNull() ?: favButton)
                 else move(row?.findViewWithTag<View>("favorite"))
                 return true
             }

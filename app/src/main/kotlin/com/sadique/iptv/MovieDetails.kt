@@ -550,10 +550,8 @@ internal fun MainActivity.showSeasonEpisodes(seasonNumber: Int, activeEpisode: I
         currentMovieStreams = emptyList()
         selectedQuality = 0
     }
-    val watched = if (isTv) {
-        currentMovieDetails?.audioDubs().orEmpty().flatMap { movieStore.watchedEpisodes(it.subjectId, seasonNumber) }.toSet()
-    } else emptySet()
     val ids = currentMovieDetails?.audioDubs().orEmpty().map { it.subjectId }.toSet()
+    val watched = ids.flatMap { movieStore.watchedEpisodes(it, seasonNumber) }.toSet()
     val saved = movieStore.continueWatching().firstOrNull { it.subjectId in ids && it.season == seasonNumber }
     val available = movieEpisodeColumn.width.takeIf { it > 0 }
         ?: (resources.displayMetrics.widthPixels - dp(96))
@@ -565,10 +563,20 @@ internal fun MainActivity.showSeasonEpisodes(seasonNumber: Int, activeEpisode: I
         for (chunk in season.episodes.chunked(perRow)) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val buttons = chunk.map { ep ->
-                val item = seriesEpisodeRow(seasonNumber, ep, ep.number.toString() in watched)
-                if (isTv && ep.number == saved?.episode) {
-                    item.text = "E${ep.number} · ${(saved.progress * 100).toInt()}%"
-                    item.contentDescription = "Episode ${ep.number}, ${(saved.progress * 100).toInt()} percent watched"
+                val completed = ep.number.toString() in watched
+                val item = seriesEpisodeRow(seasonNumber, ep, completed)
+                val progress = if (completed) 0f else saved?.takeIf { it.episode == ep.number }?.progress
+                    ?: ids.maxOfOrNull { movieStore.episodeProgress(it, seasonNumber, ep.number) } ?: 0f
+                if (progress > 0f) {
+                    item.contentDescription = "Episode ${ep.number}, ${(progress * 100).toInt()} percent watched"
+                    val line = ColorDrawable(cyan)
+                    item.overlay.add(line)
+                    item.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                        val inset = dp(6)
+                        val bottom = view.height - dp(4)
+                        val length = ((view.width - 2 * inset) * progress).toInt().coerceAtLeast(1)
+                        line.setBounds(inset, bottom - dp(2), inset + length, bottom)
+                    }
                 }
                 val width = if (isTv) minOf(tvSlot, available) - dp(6) else -2
                 row.addView(item, LinearLayout.LayoutParams(width, if (isTv) dp(36) else -2).apply {
@@ -587,14 +595,15 @@ internal fun MainActivity.showSeasonEpisodes(seasonNumber: Int, activeEpisode: I
             val seasonButton = movieSeasonRow.findViewWithTag<View>(seasonNumber) ?: movieFavButton
             linkMovieBands(bands, seasonButton)
             val firstEpisode = bands.firstOrNull()?.firstOrNull()?.id ?: View.NO_ID
-            for (button in seasons) button.nextFocusDownId = firstEpisode
+            val resumeTarget = saved?.let { movieEpisodeColumn.findViewWithTag<View>(it.episode)?.id }
+            for (button in seasons) button.nextFocusDownId = if (button === seasonButton) resumeTarget ?: firstEpisode else firstEpisode
             linkMovieDetailsActions()
         }
     }
     val perRow = if (isTv) tvColumns else 5
     buildGrid(perRow)
     if (isTv && initialEpisodeFocus && initialDetailsFocusPending && moviesDetailsPane.isShown) {
-        val target = saved?.episode ?: season.episodes.firstOrNull()?.number
+        val target = saved?.episode?.takeIf { n -> season.episodes.any { it.number == n } } ?: season.episodes.firstOrNull()?.number
         target?.let { movieEpisodeColumn.findViewWithTag<View>(it)?.requestFocus() }
         initialDetailsFocusPending = false
     }
@@ -635,11 +644,7 @@ internal fun MainActivity.showSeasonEpisodes(seasonNumber: Int, activeEpisode: I
  * state shows the picked episode). Tapping it loads that episode's
  * streams; the episode title shows in the status line instead. */
 internal fun MainActivity.seriesEpisodeRow(seasonNumber: Int, ep: MovieBox.EpisodeRef, watched: Boolean): Button {
-    val title = if (isTv) {
-        val name = ep.title.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-        val marker = if (watched) "✓  " else ""
-        "${marker}E${ep.number}$name"
-    } else ep.number.toString()
+    val title = "E${ep.number}"
     return episodeNumberButton(title) {
         if (selectedEpisode != ep.number || selectedSeason != seasonNumber || currentMovieStreams.isEmpty()) {
             selectedSeason = seasonNumber
@@ -656,7 +661,19 @@ internal fun MainActivity.seriesEpisodeRow(seasonNumber: Int, ep: MovieBox.Episo
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             textSize = 14f
-            contentDescription = if (watched) "$title, watched" else title
+        }
+        contentDescription = listOf("Episode ${ep.number}", ep.title, if (watched) "watched" else "")
+            .filter { it.isNotBlank() }.joinToString(", ")
+        if (watched) {
+            val check = getDrawable(R.drawable.ic_check)?.mutate()
+            if (check != null) {
+                check.setTint(cyan)
+                overlay.add(check)
+                addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                    val right = view.width - dp(4)
+                    check.setBounds(right - dp(10), dp(3), right, dp(13))
+                }
+            }
         }
         tag = ep.number
         isSelected = ep.number == selectedEpisode && seasonNumber == selectedSeason
@@ -774,6 +791,7 @@ internal fun MainActivity.playMovieStream(
     seriesSeasons: List<MovieBox.Season> =
         if (playingMovie?.subjectId == movie.subjectId) playingSeriesSeasons else emptyList(),
 ) {
+    clearLiveRecovery()
     audioRequest++
     playingDubs = dubs
     // A new movie replaces the old one — save the old movie's place

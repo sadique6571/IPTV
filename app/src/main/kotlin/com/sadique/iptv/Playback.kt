@@ -66,16 +66,54 @@ import java.util.concurrent.Executors
 
 private const val TAMASHA_STARTUP_MS = 15_000L
 
-internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true) {
+internal fun MainActivity.showLiveBackupMessage() {
+    switchingLiveBackup = true
+    status.text = "Backup par switch ho raha hai…"
+}
+
+internal fun MainActivity.clearLiveRecovery() {
+    liveRecoveryActions?.let { screen.removeView(it) }
+    liveRecoveryActions = null
+    switchingLiveBackup = false
+}
+
+internal fun MainActivity.showLiveRecovery() {
+    val channel = selected ?: return
+    clearLiveRecovery()
+    playerMenu?.dismiss(false)
+    buffering.visibility = View.GONE
+    status.text = "Channel aur backup dono nahi chal sake."
+    val panel = LinearLayout(this).apply {
+        setBackgroundResource(R.drawable.dialog_surface)
+        setPadding(dp(6), dp(6), dp(6), dp(6))
+        elevation = dp(6).toFloat()
+    }
+    val retry = button("Dobara chalayein") { play(channel, restart = true) }
+    val browse = button("Channel list") {
+        clearLiveRecovery()
+        status.text = ""
+        if (fullScreen) applyFullScreen(false)
+        if (!isTv || browseHidden || !list.hasFocus()) returnToChannelList()
+    }
+    panel.addView(retry)
+    panel.addView(browse, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
+    linkMovieStrip(listOf(retry, browse))
+    liveRecoveryActions = panel
+    screen.addView(panel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+    if (isTv && (fullScreen || playerPane.hasFocus())) retry.requestFocus()
+}
+
+internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true, restart: Boolean = false) {
     playerMenu?.dismiss(false)
     movieResumeRequest++
     // A second OK expands a channel only while its player exists.
-    if (channel.key == selected?.key &&
+    if (!restart && liveRecoveryActions == null && channel.key == selected?.key &&
         ((channel.web && web != null) || playerController?.canKeepCurrentStream() == true)) {
         focusChannel(channel)
         if (!fullScreen) applyFullScreen(true)
         return
     }
+    clearLiveRecovery()
     captionRequest++
     captionTask?.cancel(true)
     // Switching to a channel must not lose the movie's place in
@@ -130,7 +168,7 @@ internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true) {
                     playbackRequest == request && selected?.key == channel.key
                 fun playFallback() {
                     if (fallback != null) {
-                        status.text = "Tamasha slow ya unavailable hai — backup chala raha hoon"
+                        showLiveBackupMessage()
                         playerController?.play(fallback, live = true, liveQuality = preferred,
                             failAfterBackupFailure = true, fallbackAlready = true)
                     } else {
@@ -308,7 +346,7 @@ internal fun MainActivity.showPlayerControls() {
 }
 
 internal fun MainActivity.hidePlayerControls() {
-    if (playerMenu != null || !canAutoHidePlayerControls() || scrubbing || playerController?.isPlaying() != true) return
+    if (playerMenu != null || touchingPlayerControl || !canAutoHidePlayerControls() || scrubbing || playerController?.isPlaying() != true) return
     controlsVisible = false
     applyControlVisibility()
 }
@@ -661,6 +699,7 @@ internal fun MainActivity.pollYtLive() {
 
 
 internal fun MainActivity.stopPlayback() {
+    clearLiveRecovery()
     captionTask?.cancel(true)
     captionRequest++
     stopWeb()

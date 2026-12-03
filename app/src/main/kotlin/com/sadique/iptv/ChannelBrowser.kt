@@ -390,7 +390,7 @@ internal fun MainActivity.channelRow(channel: Channel): View {
         setPadding(dp(if (isTv) 8 else 16), dp(if (isTv) 3 else 8), dp(if (isTv) 8 else 16), dp(if (isTv) 3 else 8))
         tag = channel.key
         contentDescription = listOf(channel.name, channel.group).filter { it.isNotBlank() }.joinToString(", ")
-        background = rowBackground(isPlaying)
+        background = rowBackground(false)
         elevation = dp(3).toFloat()
         setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
         setOnClickListener { play(channel) }
@@ -458,12 +458,10 @@ internal fun MainActivity.channelRow(channel: Channel): View {
     // Playing indicator (cyan) — toggled by markPlayingRow without a
     // list rebuild, so channel changes do not lose the scroll position.
     val eq = TextView(this).apply {
-        text = "♫"
-        textSize = 18f
-        // White, not cyan: the playing row is the bright gradient
-        // now (v2.0.38), so a cyan mark would vanish on it. This
-        // view is only ever visible on the playing row.
-        setTextColor(Color.WHITE)
+        text = "▶"
+        contentDescription = "Current channel"
+        textSize = 13f
+        setTextColor(cyan)
         tag = "eq"
         visibility = if (isPlaying) View.VISIBLE else View.GONE
         setPadding(dp(4), 0, dp(8), 0)
@@ -601,11 +599,9 @@ internal fun MainActivity.markPlayingRow() {
     val next = key?.let { list.findViewWithTag<View>(it) }
     if (highlightedRow === next) return
     highlightedRow?.apply {
-        background = rowBackground(false)
         findViewWithTag<View>("eq")?.visibility = View.GONE
     }
     next?.apply {
-        background = rowBackground(true)
         findViewWithTag<View>("eq")?.visibility = View.VISIBLE
     }
     highlightedRow = next

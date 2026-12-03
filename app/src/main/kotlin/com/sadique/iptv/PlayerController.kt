@@ -51,6 +51,8 @@ internal class PlayerController(
         fun onPlayingChanged(isPlaying: Boolean)
         fun onTracksChanged(options: List<VideoOption>, selectedIndex: Int)
         fun onSeekableChanged(seekable: Boolean, durationMs: Long)
+        fun onLiveBackupSwitch()
+        fun onLiveBackupFailed()
         fun onLiveBufferChanged(message: String)
     }
 
@@ -95,7 +97,9 @@ internal class PlayerController(
     private val bufferTimeout = Runnable {
         if (!isTimeShifting && player?.playbackState == Player.STATE_BUFFERING &&
             player?.playWhenReady == true
-        ) useBackup()
+        ) {
+            if (!useBackup() && liveChannel && backupAttempted && failAfterBackupFailure) failLiveBackup()
+        }
     }
     private var bufferEvents = 0
     private val stablePlayback = Runnable {
@@ -124,7 +128,8 @@ internal class PlayerController(
             when (state) {
                 Player.STATE_BUFFERING -> {
                     events.onBuffering(true)
-                    if (backupUrl != null && !isTimeShifting && player?.playWhenReady == true) {
+                    val monitoringBackup = liveChannel && backupAttempted && failAfterBackupFailure
+                    if ((backupUrl != null || monitoringBackup) && !isTimeShifting && player?.playWhenReady == true) {
                         bufferEvents++
                         // Fail over after 15s of buffering (was 20s).
                         // 10s would race the v34 10s buffer-for-playback
@@ -133,7 +138,7 @@ internal class PlayerController(
                         // Immediate after 4 buffer events, as before.
                         val wait = startupDeadline?.let { (it - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L) }
                             ?: BUFFER_FAILOVER_MS
-                        retryHandler.postDelayed(bufferTimeout, if (bufferEvents >= 4) 0L else wait)
+                        retryHandler.postDelayed(bufferTimeout, if (!monitoringBackup && bufferEvents >= 4) 0L else wait)
                     }
                 }
                 Player.STATE_READY -> {
@@ -149,8 +154,7 @@ internal class PlayerController(
                         if (player?.playWhenReady == true) {
                             if (!useBackup()) {
                                 if (failAfterBackupFailure && backupAttempted) {
-                                    backupFailed = true
-                                    events.onError("Tamasha aur fallback dono stream nahi chal rahe.")
+                                    failLiveBackup()
                                 } else reconnectLive()
                             }
                         } else {
@@ -708,6 +712,16 @@ internal class PlayerController(
         events.onSeekableChanged(seekable, if (duration == C.TIME_UNSET) 0L else duration)
     }
 
+    private fun failLiveBackup() {
+        if (backupFailed) return
+        backupFailed = true
+        backupGeneration++
+        retryHandler.removeCallbacksAndMessages(null)
+        player?.stop()
+        events.onBuffering(false)
+        events.onLiveBackupFailed()
+    }
+
     private fun useBackup(): Boolean {
         if (isTimeShifting) return false
         val url = backupUrl ?: return false
@@ -720,12 +734,20 @@ internal class PlayerController(
         // The fallback file gets its own full retry budget.
         retryCount = 0
         rateLimitRetries = 0
-        events.onError(backupMessage ?: "Switching to backup feed…")
+        startupDeadline = null
+        bufferEvents = 0
+        if (liveChannel && failAfterBackupFailure) events.onLiveBackupSwitch()
+        else events.onError(backupMessage ?: "Switching to backup feed…")
         if (url.startsWith("tamasha://")) {
             val generation = ++backupGeneration
+            val timeout = Runnable {
+                if (generation == backupGeneration && player === active) failLiveBackup()
+            }
+            retryHandler.postDelayed(timeout, BUFFER_FAILOVER_MS)
             Thread {
                 val stream = runCatching { Tamasha.resolve(url.removePrefix("tamasha://")) }
                 retryHandler.post {
+                    retryHandler.removeCallbacks(timeout)
                     if (player !== active || generation != backupGeneration) return@post
                     stream.onSuccess { resolved ->
                         currentUrl = resolved
@@ -736,9 +758,7 @@ internal class PlayerController(
                         active.prepare()
                         active.playWhenReady = true
                     }.onFailure {
-                        backupFailed = true
-                        events.onBuffering(false)
-                        events.onError("Tamasha stream aur purana link dono nahi chal rahe. Network check karein.")
+                        failLiveBackup()
                     }
                 }
             }.start()
@@ -813,8 +833,7 @@ internal class PlayerController(
         }
         if (liveChannel && backupFailed) return
         if (liveChannel && backupAttempted && failAfterBackupFailure) {
-            backupFailed = true
-            events.onError("Tamasha stream aur fallback dono nahi chal rahe. Channel dobara try karein.")
+            failLiveBackup()
             return
         }
         // Permanent HTTP errors (404/403 — the stream is gone from

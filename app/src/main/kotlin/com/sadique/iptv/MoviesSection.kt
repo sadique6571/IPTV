@@ -552,13 +552,13 @@ internal fun MainActivity.searchMovies() {
             }
             if (ranked == movieSearchResults) return@runOnUiThread
             val first = movieSearchResults.isEmpty()
-            movieSearchResults = ranked
+            val keepRows = moviesListPane.isShown && movieResults.childCount > 0 &&
+                (movieResults.hasFocus() || movieResultsScroll.scrollY > 0)
+            movieSearchResults = if (keepRows) (movieSearchResults + ranked).distinctBy { it.subjectId } else ranked
             if (!moviesListPane.isShown) return@runOnUiThread
             movieSearchFilters.visibility = View.VISIBLE
             markChipByTag(movieSearchFilters, movieSearchFilter)
-            val focused = movieResults.findFocus()?.let(::movieBrowsePosition)
-            showMovieResults(moveFocus = first)
-            if (focused != null) restoreMovieBrowseFocus(focused)
+            showMovieResults(moveFocus = first, keepRows = keepRows)
             updateMiniPlayerLayout()
         }
     }
@@ -579,16 +579,17 @@ internal fun MainActivity.searchMovies() {
 }
 
 
-private fun MainActivity.showMovieResults(moveFocus: Boolean = true) {
+private fun MainActivity.showMovieResults(moveFocus: Boolean = true, keepRows: Boolean = false) {
     val movies = when (movieSearchFilter) {
         MovieSearchFilter.ALL -> movieSearchResults
         MovieSearchFilter.MOVIES -> movieSearchResults.filterNot { it.isSeries }
         MovieSearchFilter.SHOWS -> movieSearchResults.filter { it.isSeries }
     }
     movieStatus.text = if (movies.isEmpty()) "Is filter mein koi title nahi mila." else "${movies.size} titles mile."
-    movieResults.removeAllViews()
-    val rows = mutableListOf<View>()
-    for ((index, movie) in movies.withIndex()) {
+    if (!keepRows) movieResults.removeAllViews()
+    val rows = (0 until movieResults.childCount).map(movieResults::getChildAt).toMutableList()
+    for (index in rows.size until movies.size) {
+        val movie = movies[index]
         val row = movieRow(movie, backgroundLoad = index >= 6)
         rows += row
         movieResults.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
@@ -608,7 +609,7 @@ private fun MainActivity.showMovieResults(moveFocus: Boolean = true) {
     }
     val selectedFilter = movieSearchFilters.findViewWithTag<View>(movieSearchFilter)
     rows.firstOrNull()?.nextFocusUpId = selectedFilter?.id ?: View.NO_ID
-    if (!isTv) movieResultsScroll.post { movieResultsScroll.scrollTo(0, 0) }
+    if (!isTv && !keepRows) movieResultsScroll.post { movieResultsScroll.scrollTo(0, 0) }
     if (moveFocus && moviesListPane.isShown && (!isTv || movieSearchInput.hasFocus())) rows.firstOrNull()?.requestFocus()
 }
 
