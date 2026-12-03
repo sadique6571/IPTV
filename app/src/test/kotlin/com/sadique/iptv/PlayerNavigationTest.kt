@@ -55,6 +55,25 @@ class PlayerNavigationTest {
 
     @After fun close() { controller.pause().stop().destroy() }
 
+    @Test fun moviesAndShowsUseCompactPostersInReleaseOrder() = with(activity) {
+        val old = MovieBox.Movie("old", "Older title", releaseDate = "2024-10-01")
+        val new = MovieBox.Movie("new", "Recent title", releaseDate = "2026-10-01")
+        val show = MovieBox.Movie("series", "Series", isSeries = true, releaseDate = "2026-11-01")
+        movieCatalog = listOf(old, show, new)
+        openMovies()
+        layout()
+        selectMoviesTab(MoviesTab.MOVIES)
+        layout()
+        val first = firstFocusableDeep(movieResults)!!
+        assertEquals("poster:new", first.tag)
+        assertEquals(first.width, movieResults.findViewWithTag<View>("poster:old").width)
+        assertTrue(first.width < dp(110))
+        assertNull(movieResults.findViewWithTag<View>("poster:series"))
+        selectMoviesTab(MoviesTab.SHOWS)
+        layout()
+        assertEquals("poster:series", firstFocusableDeep(movieResults)?.tag)
+    }
+
     private fun layout() {
         shadowOf(Looper.getMainLooper()).idle()
         val root = activity.window.decorView
@@ -202,7 +221,7 @@ class PlayerNavigationTest {
                 else -> titles.filterNot { it.isSeries }
             }
             val grid = grid()
-            assertEquals(expected.map { "poster:${it.subjectId}" }, (0 until grid.childCount).map { grid.getChildAt(it).tag })
+            assertEquals(expected.latestFirst().map { "poster:${it.subjectId}" }, (0 until grid.childCount).map { grid.getChildAt(it).tag })
             val first = grid.getChildAt(0)
             assertEquals(width, first.width)
             assertEquals(height, first.height)

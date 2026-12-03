@@ -248,6 +248,8 @@ class MainActivity : Activity() {
             }
         }
     }
+    internal var cricketEvents = emptyList<Channel>()
+    internal var tamashaChannels = emptyList<Channel>()
     internal var verifiedChannels = emptyList<Channel>()
     internal var playbackRequest = 0
     // YouTube live (yt-live:) tracking: the token to re-resolve when the
@@ -591,7 +593,7 @@ class MainActivity : Activity() {
         channelSearchInput = buildChannelSearchInput()
         val channelSearchRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         channelSearchRow.addView(channelSearchInput, LinearLayout.LayoutParams(0, -2, 1f))
-        val filters = listOf("All", "Favs", "General", "Islamic", "Kids", "News", "Sports", "Recent", "M3U")
+        val filters = listOf("All", "Favs", "General", "Islamic", "Kids", "News", "Sports", CricketEvents.category, "Tamasha", "Recent", "M3U")
         if (isTv) {
             categoryButton = button("All ▾") {
                 showChannelCategories(channelSearchRow, filters)
@@ -1452,11 +1454,17 @@ class MainActivity : Activity() {
         updateMiniPlayerLayout()
         catalogTitle.text = "Loading channels…"
         imports.execute {
+            val bundledEvents = assets.open("tamasha-events.json").use { CricketEvents.parse(Playlist.read(it)) }
             val loaded = try { catalog.get() } catch (_: java.util.concurrent.ExecutionException) {
                 emptyList<Channel>() to emptyList<Channel>()
             } catch (_: InterruptedException) { return@execute }
+            val bundledTamasha = assets.open("tamasha-channels.json").use {
+                TamashaChannels.parse(Playlist.read(it), (loaded.first + loaded.second).mapTo(HashSet()) { channel -> channel.name })
+            }
             runOnUiThread {
                 if (isDestroyed || isFinishing) return@runOnUiThread
+                cricketEvents = bundledEvents
+                tamashaChannels = bundledTamasha
                 verifiedChannels = loaded.first
                 imported = loaded.second
                 populate()

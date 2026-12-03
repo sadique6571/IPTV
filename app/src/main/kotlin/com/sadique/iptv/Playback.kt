@@ -88,7 +88,7 @@ internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true) {
     // In fullscreen the list is hidden — pulling focus onto a hidden
     // row leaves OK doing nothing; focus stays where it is instead.
     if (focusRow && matchIndex >= 0 && !fullScreen) focusChannel(channel)
-    store.addRecent(channel)
+    if (channel.group != CricketEvents.category) store.addRecent(channel)
     store.lastChannel = channel
     setChannelMeta(channel)
     playPauseButton.setImageResource(R.drawable.ic_pause)
@@ -113,7 +113,24 @@ internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true) {
             val preferred = getSharedPreferences("iptv_live_quality", Context.MODE_PRIVATE)
                 .getString(channel.qualityPreferenceKey(), null)
             playerController?.setLiveCaptions(liveCaptions)
-            playerController?.play(channel.url, live = true, backup = channelBackups[channel.key], liveQuality = preferred)
+            if (channel.url.startsWith("tamasha://")) {
+                playerController?.stop()
+                val request = movieResumeRequest
+                Thread {
+                    val stream = runCatching { Tamasha.resolve(channel.url.removePrefix("tamasha://")) }
+                    runOnUiThread {
+                        if (isDestroyed || stoppedForBackground || request != movieResumeRequest || selected?.key != channel.key) return@runOnUiThread
+                        stream.onSuccess { playerController?.play(it, live = true, liveQuality = preferred) }
+                            .onFailure {
+                                status.text = if (channel.group == CricketEvents.category)
+                                    "Event filhaal available nahi. Mumkin hai abhi live na hua ho."
+                                else "Tamasha stream filhaal available nahi. Network aur channel availability check karein."
+                            }
+                    }
+                }.start()
+            } else {
+                playerController?.play(channel.url, live = true, backup = channelBackups[channel.key], liveQuality = preferred)
+            }
         }
     }
     // PlayerView (and the WebView) are added to the screen after the

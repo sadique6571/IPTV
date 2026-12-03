@@ -1,5 +1,9 @@
 package com.sadique.iptv
 
+internal fun List<MovieBox.Movie>.latestFirst() = sortedByDescending {
+    it.releaseDate.ifBlank { it.year }
+}
+
 internal fun MainActivity.loadMovieFeed() {
     if (movieFeedLoaded || movieFeedLoading) return
     movieFeedLoading = true
