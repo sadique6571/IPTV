@@ -36,6 +36,19 @@ internal fun MainActivity.buildMovieSearchInput(): EditText {
             gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
             setPaddingRelative(dp(9), dp(3), dp(8), dp(3))
         }
+        addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (!movieResultsAreSearch || !moviesOpen || !hasFocus()) return
+                movieSearchRequest++
+                movieSearchTask?.cancel(true)
+                movieProgress.visibility = View.GONE
+                movieSearchFilters.visibility = View.GONE
+                movieResults.removeAllViews()
+                movieStatus.text = if (s.isNullOrBlank()) "Enter a title" else "Press Search for results"
+            }
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
+        })
         setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
                 searchMovies()

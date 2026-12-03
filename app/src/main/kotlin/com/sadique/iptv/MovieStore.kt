@@ -32,6 +32,8 @@ internal class MovieStore(context: Context) {
         /** "S1 · E3" for episodes, "" for movies. */
         val episodeLabel: String
             get() = if (isSeries && season > 0 && episode > 0) "S$season · E$episode" else ""
+        val actionLabel: String get() = listOf(if (positionMs == 0L) "Play" else "Resume", episodeLabel)
+            .filter { it.isNotEmpty() }.joinToString(" ")
         val progress: Float
             get() = if (durationMs > 0) {
                 (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)

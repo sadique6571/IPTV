@@ -88,6 +88,10 @@ internal class PlayerController(
     private var backupAttempted = false
     private var backupFailed = false
     private var backupGeneration = 0
+    private var pendingCaption: MediaItem.SubtitleConfiguration? = null
+    private var firstFrameStartedAt: Long? = null
+    private var videoPreparedAt = 0L
+    private var startupDeadline: Long? = null
     private val bufferTimeout = Runnable {
         if (!isTimeShifting && player?.playbackState == Player.STATE_BUFFERING &&
             player?.playWhenReady == true
@@ -104,6 +108,17 @@ internal class PlayerController(
     private val retryHandler = Handler(Looper.getMainLooper())
 
     private val playerListener = object : Player.Listener {
+        override fun onRenderedFirstFrame() {
+            firstFrameStartedAt?.let { start ->
+                val now = android.os.SystemClock.elapsedRealtime()
+                android.util.Log.i("IPTVPlayback", "Movie first frame: resolve=${videoPreparedAt - start}ms player=${now - videoPreparedAt}ms total=${now - start}ms")
+                firstFrameStartedAt = null
+                val caption = pendingCaption
+                pendingCaption = null
+                if (caption != null && englishCaptionOverride() == null) attachMovieCaption(caption)
+            }
+        }
+
         override fun onPlaybackStateChanged(state: Int) {
             retryHandler.removeCallbacks(bufferTimeout)
             when (state) {
@@ -116,10 +131,13 @@ internal class PlayerController(
                         // and switch healthy slow-starting channels to
                         // backup; 15s is safely past a healthy start.
                         // Immediate after 4 buffer events, as before.
-                        retryHandler.postDelayed(bufferTimeout, if (bufferEvents >= 4) 0L else BUFFER_FAILOVER_MS)
+                        val wait = startupDeadline?.let { (it - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L) }
+                            ?: BUFFER_FAILOVER_MS
+                        retryHandler.postDelayed(bufferTimeout, if (bufferEvents >= 4) 0L else wait)
                     }
                 }
                 Player.STATE_READY -> {
+                    startupDeadline = null
                     events.onBuffering(false)
                     reportSeekable()
                 }
@@ -293,6 +311,7 @@ internal class PlayerController(
         backup: String? = null, subtitle: MediaItem.SubtitleConfiguration? = null,
         liveQuality: String? = null, backupMessage: String? = null,
         failAfterBackupFailure: Boolean = false, fallbackAlready: Boolean = false,
+        primaryDeadline: Long? = null, movieStartedAt: Long? = null,
     ) {
         retryHandler.removeCallbacksAndMessages(null)
         stopTimeShift()
@@ -300,6 +319,10 @@ internal class PlayerController(
             currentHeaders = headers
             stop()
         }
+        startupDeadline = primaryDeadline
+        pendingCaption = null
+        firstFrameStartedAt = movieStartedAt
+        videoPreparedAt = android.os.SystemClock.elapsedRealtime()
         bufferEvents = 0
         liveChannel = live
         wantedLiveQuality = liveQuality
@@ -319,8 +342,23 @@ internal class PlayerController(
         selectTrack(null)
         if (live) setLiveCaptions(liveCaptionsEnabled) else applySubtitlesEnabled(subtitlesEnabled)
         active.setMediaItem(mediaItemFor(url))
-        active.prepare()
         active.playWhenReady = true
+        active.prepare()
+    }
+
+    fun attachMovieCaption(config: MediaItem.SubtitleConfiguration): Boolean {
+        val active = player ?: return false
+        val item = active.currentMediaItem ?: return false
+        if (liveChannel || active.playerError != null || active.playbackState == Player.STATE_ENDED) return false
+        if (firstFrameStartedAt != null) {
+            pendingCaption = config
+            return true
+        }
+        currentSubtitleConfig = config
+        val position = active.currentPosition.coerceAtLeast(0L)
+        active.setMediaItem(item.buildUpon().setSubtitleConfigurations(listOf(config)).build(), position)
+        active.prepare()
+        return true
     }
 
     /** Manual retry: resets the retry counter and replays the current stream. */
@@ -513,6 +551,8 @@ internal class PlayerController(
     fun stop() {
         retryHandler.removeCallbacksAndMessages(null)
         stopTimeShift()
+        pendingCaption = null
+        firstFrameStartedAt = null
         liveChannel = false
         backupUrl = null
         player?.removeListener(playerListener)

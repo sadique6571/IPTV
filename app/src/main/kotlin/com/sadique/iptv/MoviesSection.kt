@@ -511,6 +511,7 @@ internal fun MainActivity.searchMovies() {
     moviesListPane.visibility = View.VISIBLE
     moviesSeeAll = null
     moviesReturnPosition = null
+    val previousResults = movieSearchResults
     movieSearchResults = emptyList()
     movieSearchFilter = MovieSearchFilter.ALL
     movieSearchFilters.visibility = View.GONE
@@ -528,7 +529,7 @@ internal fun MainActivity.searchMovies() {
     // from it reaches the tabs. showMovieResults moves focus to the
     // first row when results arrive.
     movieSearchInput.requestFocus()
-    val knownTitles = movieStore.favoritesList().filter { ProviderCatalog.watchPage(it.subjectId) == null } +
+    val knownTitles = previousResults + movieCatalog + movieStore.favoritesList() +
         movieStore.continueWatching().map { entry ->
             MovieBox.Movie(
                 subjectId = entry.subjectId,
@@ -542,7 +543,8 @@ internal fun MainActivity.searchMovies() {
     fun publish(results: List<MovieBox.Movie>, finished: Boolean) {
         val ranked = matcher.rankForBrowse(results)
         runOnUiThread {
-            if (isDestroyed || !moviesOpen || !movieResultsAreSearch || request != movieSearchRequest) return@runOnUiThread
+            if (isDestroyed || !moviesOpen || !movieResultsAreSearch || request != movieSearchRequest ||
+                movieSearchInput.text.toString().trim() != query) return@runOnUiThread
             if (finished || results.isNotEmpty()) movieProgress.visibility = View.GONE
             if (results.isEmpty()) {
                 if (finished && movieSearchResults.isEmpty()) movieStatus.text = "Koi movie nahi mili — naam badal kar dobara try karein."
@@ -563,11 +565,12 @@ internal fun MainActivity.searchMovies() {
     movieSearchTask?.cancel(true)
     movieSearchTask = movieSearchWorker.submit {
         try {
-            val results = movieBox.search(query, knownTitles) { first -> publish(first, finished = false) }
+            val results = movieBox.search(query, knownTitles.distinctBy { it.subjectId }) { first -> publish(first, finished = false) }
             publish(results, finished = true)
         } catch (error: IOException) {
             runOnUiThread {
-                if (isDestroyed || !moviesOpen || !movieResultsAreSearch || request != movieSearchRequest) return@runOnUiThread
+                if (isDestroyed || !moviesOpen || !movieResultsAreSearch || request != movieSearchRequest ||
+                movieSearchInput.text.toString().trim() != query) return@runOnUiThread
                 movieProgress.visibility = View.GONE
                 if (movieSearchResults.isEmpty()) movieStatus.text = "Search nahi ho saka: ${error.message}"
             }

@@ -309,7 +309,7 @@ class PlayerNavigationTest {
         layout()
         applyFullScreen(true)
         browseHidden = true
-        applyFullScreen(false)
+        onBackPressed()
         layout()
         val row = list.findViewWithTag<View>(channel.key)
         assertFocused(row)

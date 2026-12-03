@@ -159,6 +159,11 @@ class MainActivity : Activity() {
     internal lateinit var moviePrevButton: Button
     internal lateinit var movieNextButton: Button
     internal lateinit var movieStopButton: Button
+    internal val captionWorker = Executors.newSingleThreadExecutor()
+    internal var captionTask: java.util.concurrent.Future<*>? = null
+    internal var captionRequest = 0
+    internal var captionStatus = "English unavailable"
+    internal var captionLookup: MovieBox.CaptionLookup? = null
     internal var currentSubtitle: MovieBox.Subtitle? = null
     internal var subtitlesEnabled = true
     internal lateinit var remainingLabel: TextView
@@ -1419,6 +1424,7 @@ class MainActivity : Activity() {
                     videoOptions = options
                     selectedVideoIndex = selectedIndex
                     applyControlVisibility()
+                    if (playerMenu?.anchor === movieCCButton) playerMenu?.refresh()
                 }
                 override fun onSeekableChanged(isSeekable: Boolean, durationMs: Long) {
                     if (isDestroyed) return
@@ -2021,6 +2027,7 @@ class MainActivity : Activity() {
         // Never leak the update download dialog across a rotation/destroy.
         updateDownloadDialog?.dismiss()
         updateDownloadDialog = null
+        captionWorker.shutdownNow()
         movieSearchWorker.shutdownNow()
         imports.shutdownNow()
         posterWorker.shutdownNow()

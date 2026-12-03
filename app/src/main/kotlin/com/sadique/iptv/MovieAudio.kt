@@ -66,10 +66,10 @@ private fun MainActivity.switchMovieDub(movie: MovieBox.Movie, dub: MovieBox.Dub
             // were resolved with captions attached, like Play. (No
             // details fallback here: details stays inside the try
             // block above.)
+            currentMovieStreams = streams
             currentSubtitle = subtitleForStream(stream, null)
             playMovieStream(movie.copy(subjectId = dub.subjectId), stream.url, stream.headers,
                 position, season, episode, playingDubs, autoplay, seriesSeasons = playingSeriesSeasons)
-            currentMovieStreams = streams
             selectedQuality = stream.resolution
             applyControlVisibility()
             onSwitched?.invoke()

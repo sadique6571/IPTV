@@ -94,6 +94,7 @@ internal fun MainActivity.seekMovieBy(deltaMs: Long) {
  * for series), then it plays at the saved position — the same quality
  * as before when it is still available. */
 internal fun MainActivity.resumeMovie(entry: MovieStore.ContinueEntry, fullscreenOnSuccess: Boolean = isTv) {
+    val startedAt = android.os.SystemClock.elapsedRealtime()
     val request = ++movieResumeRequest
     ensureMoviesView()
     val fromDetails = moviesOpen && moviesDetailsPane.isShown
@@ -142,6 +143,7 @@ internal fun MainActivity.resumeMovie(entry: MovieStore.ContinueEntry, fullscree
                     stream.url, stream.headers, entry.positionMs,
                     episodeSeason = if (entry.isSeries) entry.season else 0,
                     episodeNumber = if (entry.isSeries) entry.episode else 0,
+                    startedAt = startedAt,
                     dubs = details.audioDubs(),
                     seriesSeasons = currentSeriesSeasons.takeIf {
                         fromDetails && currentMovieDetails?.movie?.subjectId == entry.subjectId
@@ -394,8 +396,7 @@ internal fun MainActivity.refreshMovieResume(details: MovieBox.Details) {
     movieResumeButton.visibility = if (entry == null) View.GONE else View.VISIBLE
     movieResumeButton.isEnabled = true
     if (entry != null) {
-        val action = if (entry.positionMs == 0L) "Play" else "Resume"
-        movieResumeButton.text = listOf(action, entry.episodeLabel).filter { it.isNotEmpty() }.joinToString(" ")
+        movieResumeButton.text = entry.actionLabel
         movieResumeButton.setOnClickListener { resumeMovie(entry) }
         if ((!isTv || initialDetailsFocusPending && !initialEpisodeFocus) && movieFavButton.hasFocus()) {
             movieResumeButton.requestFocus()
@@ -769,6 +770,7 @@ internal fun MainActivity.playMovieStream(
     episodeNumber: Int = 0,
     dubs: List<MovieBox.Dub> = emptyList(),
     autoplay: Boolean = true,
+    startedAt: Long = android.os.SystemClock.elapsedRealtime(),
     seriesSeasons: List<MovieBox.Season> =
         if (playingMovie?.subjectId == movie.subjectId) playingSeriesSeasons else emptyList(),
 ) {
@@ -830,7 +832,12 @@ internal fun MainActivity.playMovieStream(
     // If the file server refuses the first URL (rate limit / dead link),
     // the player tries this one before giving up.
     val backupUrl = currentMovieStreams.firstOrNull { it.url != url }?.url
-    playerController?.play(url, headers, backup = backupUrl, subtitle = subtitleConfig)
+    playerController?.play(url, headers, backup = backupUrl, subtitle = subtitleConfig, movieStartedAt = startedAt)
+    captionTask?.cancel(true)
+    captionRequest++
+    captionLookup = currentMovieStreams.firstOrNull { it.url == url }?.captionLookup
+    captionStatus = "English unavailable"
+    if (subtitleConfig == null) loadMovieCaption()
     if (positionMs > 0) playerController?.seekTo(positionMs)
     if (!autoplay && playerController?.wantsPlayback == true) playerController?.togglePlayPause()
     bringPlayerOverlaysToFront()
@@ -935,6 +942,31 @@ internal fun MainActivity.subtitleForStream(
         ?: details?.takeUnless { it.movie.isSeries }?.subtitles?.englishSubtitle()
 
 
+internal fun MainActivity.loadMovieCaption() {
+    val lookup = captionLookup ?: return
+    val request = ++captionRequest
+    captionStatus = "Checking…"
+    captionTask = captionWorker.submit {
+        val result = try {
+            Result.success(movieBox.englishCaptionUrl(lookup))
+        } catch (error: IOException) {
+            Result.failure(error)
+        }
+        runOnUiThread {
+            if (isDestroyed || stoppedForBackground || playingMovie == null || request != captionRequest) return@runOnUiThread
+            val subtitle = result.getOrNull()?.let { MovieBox.Subtitle("English", it, subRipFallback = true) }
+            captionStatus = if (result.isFailure) "Retry" else "English unavailable"
+            if (subtitle != null && playerController?.englishCaptionOverride() == null) {
+                subtitleConfigFor(subtitle)?.let { config ->
+                    if (playerController?.attachMovieCaption(config) == true) currentSubtitle = subtitle
+                }
+            }
+            applyControlVisibility()
+            playerMenu?.refresh()
+        }
+    }
+}
+
 /** CC on/off for the playing title (player CC button). */
 internal fun MainActivity.toggleSubtitles() {
     if (!hasMovieCaptions()) return
@@ -955,9 +987,9 @@ internal fun MainActivity.updateCCButton() {
     // Demo UI: the CC chip is muted teal with WHITE text while
     // subtitles are on (the demo's CC is deep teal, not bright cyan),
     // a plain grey chip while off.
-    movieCCButton.isSelected = subtitlesEnabled
+    movieCCButton.isSelected = hasMovieCaptions() && subtitlesEnabled
     movieCCButton.contentDescription =
-        if (subtitlesEnabled) "Subtitles on" else "Subtitles off"
+        if (!hasMovieCaptions()) captionStatus else if (subtitlesEnabled) "English subtitles on" else "Subtitles off"
 }
 
 /** Subtitle sizes (sp) offered in the CC menu. Medium (20sp) is the
@@ -1150,7 +1182,6 @@ internal class PlayerPopupMenu(private val activity: MainActivity, val anchor: V
  * and background toggle, all applied live while the popup stays
  * open (Back closes it). */
 internal fun MainActivity.showSubtitlePopup(anchor: View) {
-    if (!hasMovieCaptions()) return
     val popup = PlayerPopupMenu(this, anchor)
     lateinit var preview: TextView
     popup.onRefresh = {
@@ -1166,8 +1197,11 @@ internal fun MainActivity.showSubtitlePopup(anchor: View) {
         setPadding(dp(10), dp(8), dp(10), dp(8))
     }
     popup.addView(preview, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-    popup.row("English", { subtitlesEnabled }) {
-        if (!subtitlesEnabled) toggleSubtitles()
+    popup.valueRow("Captions", {
+        if (hasMovieCaptions() && subtitlesEnabled) "English ✓" else if (hasMovieCaptions()) "English" else captionStatus
+    }) {
+        if (hasMovieCaptions() && !subtitlesEnabled) toggleSubtitles()
+        else if (!hasMovieCaptions() && captionStatus == "Retry") loadMovieCaption()
     }
     popup.row("Off", { !subtitlesEnabled }) {
         if (subtitlesEnabled) toggleSubtitles()
