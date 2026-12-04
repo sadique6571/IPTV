@@ -91,7 +91,7 @@ internal fun MainActivity.posterCard(movie: MovieBox.Movie, backgroundLoad: Bool
     }
     card.addView(titleLabel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
     if (isTv) revealFocusedTitle(card, titleLabel)
-    val yearText = listOf(movie.year, "Hindi".takeIf { movie.isHindi }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
+    val yearText = listOf(movie.channelName, movie.year, "Hindi".takeIf { movie.isHindi }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
     if (yearText.isNotEmpty()) {
         card.addView(TextView(this).apply {
             text = yearText

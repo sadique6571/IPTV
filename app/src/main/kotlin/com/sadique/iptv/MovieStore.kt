@@ -109,7 +109,7 @@ internal class MovieStore(context: Context) {
 
     private fun sameFavorite(a: MovieBox.Movie, b: MovieBox.Movie): Boolean {
         if (a.subjectId == b.subjectId) return true
-        if (ProviderCatalog.watchPage(a.subjectId) == null && ProviderCatalog.watchPage(b.subjectId) == null) return false
+        if (catalogPage(a.subjectId) == null && catalogPage(b.subjectId) == null) return false
         return a.isSeries == b.isSeries && a.year.isNotBlank() && a.year == b.year &&
             MovieTitleSearch(a.title).relevance(b.title) == 5
     }
@@ -202,6 +202,7 @@ internal class MovieStore(context: Context) {
                     isHindi = o.optBoolean("hindi", false),
                     isSeries = o.optBoolean("series", false),
                     releaseDate = o.optString("releaseDate", ""),
+                    channelName = o.optString("channel", ""),
                 )
             }
         } catch (_: Exception) {
@@ -222,6 +223,7 @@ internal class MovieStore(context: Context) {
                         put("poster", m.posterUrl)
                         put("hindi", m.isHindi)
                         put("series", m.isSeries)
+                        put("channel", m.channelName)
                         put("releaseDate", m.releaseDate)
                     },
                 )

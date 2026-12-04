@@ -257,7 +257,7 @@ internal fun MainActivity.openMovieDetails(movie: MovieBox.Movie, enterEpisodes:
     showMoviesDetails()
     imports.execute {
         try {
-            val page = ProviderCatalog.watchPage(movie.subjectId)
+            val page = catalogPage(movie.subjectId)
             var fromCache = false
             val source = if (page == null) movie else {
                 val cachedId = movieBox.cachedSubjectId(movie.title, movie.year, movie.isSeries)
@@ -300,7 +300,7 @@ internal fun MainActivity.openMovieDetails(movie: MovieBox.Movie, enterEpisodes:
                     setMovieDetailsAction(failure.message.orEmpty())
                     return@runOnUiThread
                 }
-                val page = ProviderCatalog.watchPage(movie.subjectId)
+                val page = catalogPage(movie.subjectId)
                 if (page != null) {
                     setMovieDetailsAction("Is title ke streaming options dekhein.") {
                         try {

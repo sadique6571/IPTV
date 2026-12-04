@@ -68,7 +68,7 @@ internal object LogoLoader {
     // In-flight requests (cacheKey -> waiting targets): a poster asked
     // twice while its first download is running attaches to the same
     // fetch instead of downloading twice. Guarded by `pending` itself.
-    private data class Target(val view: ImageView, val missing: (() -> Unit)?)
+    private data class Target(val view: ImageView, val loaded: (() -> Unit)?, val missing: (() -> Unit)?)
     @Volatile private var generation = 0L
     private val pending = HashMap<String, MutableList<Target>>()
 
@@ -83,17 +83,19 @@ internal object LogoLoader {
         target: ImageView,
         maxDimension: Int = MAX_DIMENSION,
         background: Boolean = false,
+        onLoaded: (() -> Unit)? = null,
         onMissing: (() -> Unit)? = null,
     ) {
         target.tag = url
         if (url.isBlank()) { onMissing?.invoke(); return }
         val cacheKey = "$url|$maxDimension"
         cache(context).get(cacheKey)?.let {
-            if (target.tag == url) target.setImageBitmap(it)
+            target.setImageBitmap(it)
+            onLoaded?.invoke()
             return
         }
         val epoch = generation
-        if (!claimFetch(cacheKey, Target(target, onMissing))) return
+        if (!claimFetch(cacheKey, Target(target, onLoaded, onMissing))) return
         executor(background).execute {
             runFetch(context.applicationContext, cacheKey, url, maxDimension, epoch)
         }
@@ -155,10 +157,13 @@ internal object LogoLoader {
         val bitmap = try { fetch(context, url, maxDimension) } catch (_: IOException) { null }
         if (bitmap != null) cache(context).put(cacheKey, bitmap)
         val targets = synchronized(pending) { if (epoch != generation) return else pending.remove(cacheKey) }.orEmpty()
-        for ((view, missing) in targets) {
+        for ((view, loaded, missing) in targets) {
             view.post {
                 if (view.tag == url) {
-                    if (bitmap != null) view.setImageBitmap(bitmap) else missing?.invoke()
+                    if (bitmap != null) {
+                        view.setImageBitmap(bitmap)
+                        loaded?.invoke()
+                    } else missing?.invoke()
                 }
             }
         }
@@ -174,7 +179,7 @@ internal object LogoLoader {
         val isPoster = maxDimension > MAX_DIMENSION
         val limit = if (isPoster) MAX_POSTER_BYTES else MAX_LOGO_BYTES
         val file = File(cacheDir, sha256(if (isPoster) "$url|$maxDimension" else url) + ".img")
-        if (file.exists() && file.length() in 1..MAX_LOGO_BYTES.toLong()) {
+        if (file.exists() && file.length() in 1..limit.toLong()) {
             decode(file.readBytes(), maxDimension)?.let { return it }
             file.delete()
         }

@@ -28,6 +28,8 @@ private fun titleWords(title: String): List<String> {
     return nonTitleCharacters.split(normalized.lowercase()).filter { it.isNotEmpty() }
 }
 
+internal fun titleKey(title: String) = titleWords(title).joinToString(" ")
+
 private fun significantWords(words: List<String>): List<String> =
     words.filterNot { it in articles }.ifEmpty { words }
 
@@ -58,12 +60,24 @@ internal class MovieTitleSearch(query: String) {
         ).distinct()
     }
 
+    fun browseRelevance(movie: MovieBox.Movie): Int {
+        val titleScore = relevance(movie.title)
+        if (movie.channelName.isEmpty()) return titleScore
+        return maxOf(titleScore, relevance(movie.channelName).takeIf { it >= CLOSE_TITLE_MATCH } ?: 0)
+    }
+
     fun rankForBrowse(movies: List<MovieBox.Movie>): List<MovieBox.Movie> {
         val ranked = rank(movies)
-        val (hindiMatches, otherResults) = ranked.partition {
+        val (local, others) = ranked.partition { it.channelName.isNotEmpty() && browseRelevance(it) > 0 }
+        val localKeys = local.mapTo(HashSet()) { titleKey(it.title) to it.year }
+        val (hindiMatches, otherResults) = others.filterNot {
+            it.isSeries && (titleKey(it.title) to it.year) in localKeys
+        }.partition {
             it.isHindi && relevance(it.title) > 0
         }
-        return hindiMatches.sortedByDescending { movie ->
+        val dramas = local.sortedWith(compareByDescending<MovieBox.Movie> { browseRelevance(it) }
+            .thenByDescending { it.releaseDate.ifBlank { it.year } })
+        return dramas + hindiMatches.sortedByDescending { movie ->
             movie.releaseDate.take(10).takeIf { isoReleaseDate.matches(it) }
                 ?: movie.year.toIntOrNull()?.toString()?.plus("-01-01").orEmpty()
         } + otherResults

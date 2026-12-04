@@ -70,6 +70,7 @@ internal class MovieBox(context: Context) {
         val isSeries: Boolean = false,
         val releaseDate: String = "",
         val genres: Set<String> = emptySet(),
+        val channelName: String = "",
     )
 
     /** One season of a series, with its episodes (titles when the API gives them). */
@@ -201,7 +202,7 @@ internal class MovieBox(context: Context) {
     fun search(query: String, knownTitles: List<Movie>, onFirstPage: ((List<Movie>) -> Unit)? = null): List<Movie> {
         val term = movieSearchTerm(query)
         val matcher = MovieTitleSearch(term)
-        val knownMatches = knownTitles.filter { matcher.relevance(it.title) > 0 }
+        val knownMatches = knownTitles.filter { matcher.browseRelevance(it) > 0 }
         if (knownMatches.isNotEmpty()) onFirstPage?.invoke(knownMatches)
         val all = mutableListOf<Movie>()
         // Pages 1..3 in parallel: on a slow route three sequential calls

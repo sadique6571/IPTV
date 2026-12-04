@@ -80,7 +80,7 @@ internal fun MainActivity.renderCurrentMoviesTab() {
     } else when (moviesTab) {
         MoviesTab.HOME -> renderMoviesHome()
         MoviesTab.MOVIES -> renderCatalogGrid("Movies", movieCatalog.filterNot { it.isSeries })
-        MoviesTab.SHOWS -> renderCatalogGrid("TV Shows", movieCatalog.filter { it.isSeries })
+        MoviesTab.SHOWS -> renderCatalogGrid("Pakistani dramas", dramaCatalog.shows)
         MoviesTab.MY_LIST -> renderMyList()
         MoviesTab.DOWNLOADS -> renderDownloads()
     }
@@ -94,7 +94,7 @@ internal fun MainActivity.renderCurrentMoviesTab() {
 private fun MainActivity.renderCatalogGrid(title: String, movies: List<MovieBox.Movie>) {
     movieResults.removeAllViews()
     if (!movieFeedLoaded) loadMovieFeed()
-    movieStatus.text = if (movieFeedLoaded) "$title · ${movies.size}" else "Loading $title…"
+    movieStatus.text = if (movieFeedLoaded || movies.isNotEmpty()) "$title · ${movies.size}" else "Loading $title…"
     if (movies.isNotEmpty()) addMovieGrid(movies.latestFirst(), moviesTabRow.findViewWithTag(moviesTab))
     linkMoviesTabFocus()
 }
