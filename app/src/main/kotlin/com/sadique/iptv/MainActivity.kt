@@ -429,7 +429,8 @@ class MainActivity : Activity() {
     internal val seekUpdater = object : Runnable {
         override fun run() {
             val controller = playerController
-            if (seekable && controller != null && !scrubbing) {
+            if (!seekable || controller == null) return
+            if (!scrubbing) {
                 val position = controller.position()
                 val duration = controller.duration()
                 if (duration > 0) {
@@ -449,8 +450,8 @@ class MainActivity : Activity() {
                         this@MainActivity.saveMovieProgress()
                     }
                 }
-                mainHandler.postDelayed(this, 500)
             }
+            mainHandler.postDelayed(this, 500)
         }
     }
 
@@ -1381,6 +1382,12 @@ class MainActivity : Activity() {
                         // retry message set by onError must survive.
                         if (status.text.toString() == "Buffering…") status.text = ""
                     }
+                }
+                override fun onMovieBackupSwitch(stream: MovieBox.MovieStream) {
+                    if (isDestroyed || playingMovie == null) return
+                    playingMovieUrl = stream.url
+                    playingMovieHeaders = stream.headers
+                    selectedQuality = stream.resolution
                 }
                 override fun onLiveBackupSwitch() {
                     if (!isDestroyed && selected != null) showLiveBackupMessage()

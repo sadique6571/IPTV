@@ -9,6 +9,7 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import androidx.media3.ui.PlayerView
 import java.util.concurrent.CountDownLatch
 import org.junit.After
 import org.junit.Assert.*
@@ -80,6 +81,49 @@ class PlayerNavigationTest {
         selectMoviesTab(MoviesTab.SHOWS)
         layout()
         assertEquals("poster:series", firstFocusableDeep(movieResults)?.tag)
+    }
+
+    // Read the replacement Media3 player's timeline as well as the controller's pending target.
+    private fun currentVideoPlayer() = with(activity.screen) {
+        (0 until childCount).map { getChildAt(it) }.filterIsInstance<PlayerView>().single().player!!
+    }
+
+    @Test fun movieBackupKeepsLatestSeekAndActiveSourceWhilePaused() = with(activity) {
+        val primary = MovieBox.MovieStream("file:///primary.mp4", resolution = 720)
+        val backup = MovieBox.MovieStream("file:///backup.mp4", resolution = 480,
+            headers = mapOf("User-Agent" to "backup"))
+        val movie = MovieBox.Movie("series", "Series", isSeries = true)
+        currentMovieStreams = listOf(primary, backup)
+        playMovieStream(movie, primary.url, primary.headers, 90_000L, 1, 26, autoplay = false)
+        val playback = playerController!!
+        playback.seekTo(140_000L)
+        playback.seekTo(70_000L)
+        assertTrue(playback.useBackup())
+        assertEquals(70_000L, currentVideoPlayer().currentPosition)
+        assertEquals(70_000L, playback.position())
+        assertFalse(currentVideoPlayer().playWhenReady)
+        assertEquals(backup.url, currentVideoPlayer().currentMediaItem!!.localConfiguration!!.uri.toString())
+        assertTrue(screen.getChildAt(0) is PlayerView)
+        assertEquals(backup.url, playingMovieUrl)
+        assertEquals(backup.headers, playingMovieHeaders)
+        assertEquals(backup.resolution, selectedQuality)
+        assertEquals(26, playingEpisodeEpisode)
+        assertFalse(playback.useBackup())
+    }
+
+    @Test fun movieBackupKeepsForwardSeekAndExplicitRewindToZero() {
+        val playback = activity.playerController!!
+        val backup = MovieBox.MovieStream("file:///backup.mp4")
+        for (target in listOf(180_000L, 0L)) {
+            playback.play("file:///movie.mp4", movieBackup = backup, startPositionMs = 65_000L)
+            playback.seekTo(target)
+            assertTrue(playback.useBackup())
+            assertEquals(target, currentVideoPlayer().currentPosition)
+            assertTrue(currentVideoPlayer().playWhenReady)
+        }
+        playback.play("file:///next-episode.mp4")
+        assertEquals(0L, playback.position())
+        assertFalse(playback.useBackup())
     }
 
     private fun layout() {
