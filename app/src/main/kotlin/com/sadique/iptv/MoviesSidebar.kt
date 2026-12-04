@@ -10,7 +10,7 @@ import android.widget.LinearLayout
 /**
  * Movies sidebar (v2.0.37, TV only): the two-pane Movies layout —
  * search field + one vertical column of nav buttons (Home, Movies,
- * TV Shows, Genres, My List), posters on
+ * TV Shows, My List), posters on
  * the right. Mobile keeps the top layout (see buildMoviesView).
  *
  * The sidebar IS the tab row: moviesTabRow is this vertical column,
@@ -84,14 +84,13 @@ internal fun MainActivity.buildMoviesSidebar(): LinearLayout {
         marginEnd = dp(8)
         bottomMargin = dp(12)
     })
-    // The tab column (vertical): Home / Movies / TV Shows / Genres /
+    // The tab column (vertical): Home / Movies / TV Shows /
     // My List — Downloads stays mobile-only (not approved for TV).
     moviesTabRow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val tabIcons = mapOf(
         MoviesTab.HOME to R.drawable.ic_home,
         MoviesTab.MOVIES to R.drawable.ic_play,
         MoviesTab.SHOWS to R.drawable.ic_tv,
-        MoviesTab.GENRES to R.drawable.ic_list,
         MoviesTab.MY_LIST to R.drawable.ic_favorite,
     )
     for (tab in MoviesTab.values()) {

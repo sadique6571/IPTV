@@ -7,7 +7,7 @@ import android.widget.LinearLayout
 
 /**
  * Movies tabs (v2.0.35): the Netflix-style navigation — Home /
- * Movies / TV Shows / Genres / My List (+ Downloads on mobile only).
+ * Movies / TV Shows / My List (+ Downloads on mobile only).
  * Mobile shows them as a top chip row, TV as the sidebar column
  * (v2.0.37, MoviesSidebar.kt) — both are the same moviesTabRow, built
  * once in buildMoviesView; selectMoviesTab switches the content,
@@ -19,17 +19,9 @@ internal enum class MoviesTab(val label: String) {
     HOME("Home"),
     MOVIES("Movies"),
     SHOWS("TV Shows"),
-    GENRES("Genres"),
     MY_LIST("My List"),
     DOWNLOADS("Downloads"),
 }
-
-private val catalogGenres = linkedMapOf(
-    "Action" to "act", "Animation" to "ani", "Comedy" to "cmy", "Crime" to "crm",
-    "Documentary" to "doc", "Drama" to "drm", "Family" to "fml", "Fantasy" to "fnt",
-    "History" to "hst", "Horror" to "hrr", "Music" to "msc", "Reality" to "rly",
-    "Romance" to "rma", "Sci-Fi" to "scf", "Sports" to "spt", "Thriller" to "trl", "War" to "war",
-)
 
 /** Builds the tab chip row (mobile only, once, in buildMoviesView).
  * TV uses the sidebar column instead (MoviesSidebar.kt) — both are
@@ -89,7 +81,6 @@ internal fun MainActivity.renderCurrentMoviesTab() {
         MoviesTab.HOME -> renderMoviesHome()
         MoviesTab.MOVIES -> renderCatalogGrid("Movies", movieCatalog.filterNot { it.isSeries })
         MoviesTab.SHOWS -> renderCatalogGrid("TV Shows", movieCatalog.filter { it.isSeries })
-        MoviesTab.GENRES -> renderMoviesGenres()
         MoviesTab.MY_LIST -> renderMyList()
         MoviesTab.DOWNLOADS -> renderDownloads()
     }
@@ -129,49 +120,6 @@ private fun MainActivity.renderMyList() {
     setFirstContentBackLink(rows.firstOrNull())
     linkMoviesTabFocus()
     if (!isTv) movieResultsScroll.post { movieResultsScroll.scrollTo(0, 0) }
-}
-
-private fun MainActivity.renderMoviesGenres() {
-    movieResults.removeAllViews()
-    if (!movieFeedLoaded) loadMovieFeed()
-    val available = catalogGenres.filterValues { code -> movieCatalog.any { code in it.genres } }
-    if (available.isEmpty()) {
-        movieStatus.text = if (movieFeedLoaded) "No genres available." else "Loading genres…"
-        linkMoviesTabFocus()
-        return
-    }
-    if (moviesGenre !in available) moviesGenre = available.keys.first()
-    val tabs = moviesTabRow.findViewWithTag<View>(MoviesTab.GENRES)
-    val genreRow = LinearLayout(this)
-    val chips = available.keys.map { genre ->
-        chip(genre) {
-            if (moviesGenre != genre) {
-                moviesGenre = genre
-                renderCurrentMoviesTab()
-            }
-        }.apply {
-            compactMovieButton(this)
-            tag = genre
-            id = View.generateViewId()
-            isSelected = genre == moviesGenre
-            refreshFilterText(this)
-            nextFocusUpId = tabs.id
-            genreRow.addView(this, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
-        }
-    }
-    linkMovieStrip(chips)
-    movieResults.addView(HorizontalScrollView(this).apply {
-        isHorizontalScrollBarEnabled = false
-        movieScroller(this)
-        addView(genreRow)
-    }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
-    val selected = chips.first { it.isSelected }
-    val movies = movieCatalog.filter { available.getValue(moviesGenre) in it.genres }.latestFirst()
-    movieStatus.text = "$moviesGenre · ${movies.size}"
-    val grid = addMovieGrid(movies, selected)
-    for (chip in chips) chip.nextFocusDownId = grid.getChildAt(0).id
-    linkMoviesTabFocus()
-    tabs.nextFocusDownId = selected.id
 }
 
 /** Id of the first tab button (Home) — the back-link target of the

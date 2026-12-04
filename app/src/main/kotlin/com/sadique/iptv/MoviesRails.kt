@@ -4,7 +4,6 @@ import android.graphics.Typeface
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -39,28 +38,21 @@ internal fun MainActivity.buildMoviesRail(title: String, movies: List<MovieBox.M
     // queue behind off-screen ones.
     val eagerCount = if (isTv) 8 else 4
     for ((index, movie) in movies.withIndex()) {
-        row.addView(posterCard(movie, backgroundLoad = index >= eagerCount).apply { tag = "poster:$title:${movie.subjectId}" }, LinearLayout.LayoutParams(-2, -2).apply {
-            marginEnd = dp(POSTER_GAP_DP)
+        row.addView(posterCard(movie, backgroundLoad = index >= eagerCount).apply {
+            tag = "poster:$title:${movie.subjectId}"
         })
     }
     if (isTv) {
         bands += listOf(seeAll)
         bands += (0 until row.childCount).map(row::getChildAt)
     }
-    val scroller = HorizontalScrollView(this).apply {
-        movieScroller(this)
-        isHorizontalScrollBarEnabled = false
-        overScrollMode = View.OVER_SCROLL_NEVER
-        addView(row)
-    }
-    rail.addView(scroller)
+    rail.addView(posterScroller(row))
     return rail
 }
 
 /** Shared discovery card. OK opens details and a long press toggles the favorite. */
 internal fun MainActivity.posterCard(movie: MovieBox.Movie, backgroundLoad: Boolean = false,
     deferPoster: ((() -> Unit) -> Unit)? = null): View {
-    val cardWidth = dp(POSTER_WIDTH_DP)
     val posterHeight = dp(POSTER_HEIGHT_DP)
     val card = column().apply {
         contentDescription = listOf(movie.title, movie.year).filter { it.isNotBlank() }.joinToString(", ")
@@ -85,10 +77,10 @@ internal fun MainActivity.posterCard(movie: MovieBox.Movie, backgroundLoad: Bool
     }
     card.addView(
         posterTile(movie.posterUrl, movie.title, backgroundLoad, movie.subjectId, movie.isSeries, movie.year,
-            imageSize = posterHeight, fitPoster = true, deferLoad = deferPoster),
-        LinearLayout.LayoutParams(cardWidth, posterHeight),
+            imageSize = posterHeight, deferLoad = deferPoster),
+        LinearLayout.LayoutParams(-1, posterHeight),
     )
-    card.addView(TextView(this).apply {
+    val titleLabel = TextView(this).apply {
         text = movie.title
         includeFontPadding = false
         textSize = 12f
@@ -96,7 +88,9 @@ internal fun MainActivity.posterCard(movie: MovieBox.Movie, backgroundLoad: Bool
         setTextColor(textColor)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
-    }, LinearLayout.LayoutParams(cardWidth, -2).apply { topMargin = dp(2) })
+    }
+    card.addView(titleLabel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+    if (isTv) revealFocusedTitle(card, titleLabel)
     val yearText = listOf(movie.year, "Hindi".takeIf { movie.isHindi }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
     if (yearText.isNotEmpty()) {
         card.addView(TextView(this).apply {
@@ -106,9 +100,19 @@ internal fun MainActivity.posterCard(movie: MovieBox.Movie, backgroundLoad: Bool
             setTextColor(muted2)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-        }, LinearLayout.LayoutParams(cardWidth, -2))
+        }, LinearLayout.LayoutParams(-1, -2))
     }
     return card
+}
+
+/** A TV viewer can read the full name while staying on a compact card. */
+internal fun revealFocusedTitle(card: View, title: TextView) {
+    title.isSingleLine = true
+    title.marqueeRepeatLimit = -1
+    card.setOnFocusChangeListener { _, focused ->
+        title.ellipsize = if (focused) TextUtils.TruncateAt.MARQUEE else TextUtils.TruncateAt.END
+        title.isSelected = focused
+    }
 }
 
 /** Open the full rail as a grid. Back restores focus to its See All button. */

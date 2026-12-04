@@ -220,18 +220,22 @@ class PlayerNavigationTest {
         val width = home.width
         val height = home.height
         fun grid() = (0 until movieResults.childCount).map(movieResults::getChildAt).filterIsInstance<MoviePosterGrid>().single()
-        for (tab in listOf(MoviesTab.MOVIES, MoviesTab.SHOWS, MoviesTab.GENRES)) {
+        for (tab in listOf(MoviesTab.MOVIES, MoviesTab.SHOWS)) {
             selectMoviesTab(tab)
             layout()
             val expected = when (tab) {
                 MoviesTab.SHOWS -> titles.filter { it.isSeries }
-                MoviesTab.GENRES -> titles.filter { "act" in it.genres }
                 else -> titles.filterNot { it.isSeries }
             }
             val grid = grid()
             assertEquals(expected.latestFirst().map { "poster:${it.subjectId}" }, (0 until grid.childCount).map { grid.getChildAt(it).tag })
             val first = grid.getChildAt(0)
             assertEquals(width, first.width)
+            val firstBand = (0 until grid.childCount).map(grid::getChildAt).takeWhile { it.top == first.top }
+            assertEquals(0, firstBand.first().left)
+            assertEquals(grid.width, firstBand.last().right)
+            val card = first as ViewGroup
+            assertEquals(first.width - first.paddingLeft - first.paddingRight, card.getChildAt(1).width)
             assertEquals(height, first.height)
             assertTrue(first.requestFocus())
             arrow(KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -248,15 +252,7 @@ class PlayerNavigationTest {
             layout()
             assertFocused(movieResults.findViewWithTag(adjacent.tag))
         }
-        val crime = movieResults.findViewWithTag<View>("Crime")
-        crime.requestFocus()
-        crime.performClick()
-        layout()
-        assertFocused(movieResults.findViewWithTag("Crime"))
-        arrow(KeyEvent.KEYCODE_DPAD_DOWN)
-        assertFocused(movieResults.findViewWithTag("poster:item2"))
-        arrow(KeyEvent.KEYCODE_DPAD_UP)
-        assertFocused(movieResults.findViewWithTag("Crime"))
+        assertFalse(MoviesTab.values().any { it.label == "Genres" })
 
         selectMoviesTab(MoviesTab.HOME)
         movieResults.findViewWithTag<View>("seeAll:New Releases").performClick()

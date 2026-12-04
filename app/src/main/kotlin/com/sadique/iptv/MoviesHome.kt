@@ -1,7 +1,6 @@
 package com.sadique.iptv
 
 import android.view.View
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.content.res.ColorStateList
@@ -22,7 +21,6 @@ internal fun MainActivity.renderMoviesHome() {
         val cards = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val posters = mutableListOf<View>()
         for (entry in continuing) {
-            val cardWidth = dp(POSTER_WIDTH_DP)
             val card = column().apply {
                 id = View.generateViewId()
                 tag = "continue:${entry.subjectId}"
@@ -46,25 +44,27 @@ internal fun MainActivity.renderMoviesHome() {
                     true
                 }
                 addView(posterTile(entry.posterUrl, entry.title, subjectId = entry.subjectId, isSeries = entry.isSeries,
-                    fitPoster = true), LinearLayout.LayoutParams(cardWidth, dp(POSTER_HEIGHT_DP)))
-                addView(label(entry.title, 12, textColor).apply {
+                    imageSize = dp(POSTER_HEIGHT_DP)), LinearLayout.LayoutParams(-1, dp(POSTER_HEIGHT_DP)))
+                val titleLabel = label(entry.title, 12, textColor).apply {
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
-                }, LinearLayout.LayoutParams(cardWidth, -2))
+                }
+                addView(titleLabel, LinearLayout.LayoutParams(-1, -2))
+                if (isTv) revealFocusedTitle(this, titleLabel)
                 addView(ProgressBar(this@renderMoviesHome, null, android.R.attr.progressBarStyleHorizontal).apply {
                     max = 100
                     progress = (entry.progress * 100).toInt()
                     progressTintList = ColorStateList.valueOf(cyan)
-                }, LinearLayout.LayoutParams(cardWidth, dp(5)))
+                }, LinearLayout.LayoutParams(-1, dp(5)))
                 val actionLabel = entry.actionLabel
-                addView(label(actionLabel, 12, textColor), LinearLayout.LayoutParams(cardWidth, -2))
+                addView(label(actionLabel, 12, textColor), LinearLayout.LayoutParams(-1, -2))
                 val remaining = when {
                     entry.durationMs > 0 -> "${formatTime(entry.remainingMs)} left"
                     entry.positionMs > 0 -> formatTime(entry.positionMs)
                     else -> ""
                 }
                 if (remaining.isNotEmpty()) {
-                    addView(label(remaining, 12, muted), LinearLayout.LayoutParams(cardWidth, -2))
+                    addView(label(remaining, 12, muted), LinearLayout.LayoutParams(-1, -2))
                 }
                 contentDescription = listOf(entry.title, actionLabel, remaining).filter { it.isNotEmpty() }.joinToString(", ")
             }
@@ -85,16 +85,10 @@ internal fun MainActivity.renderMoviesHome() {
                 episodeActions += card to episodes
                 addView(episodes, LinearLayout.LayoutParams(-1, dp(32)))
             } else card
-            cards.addView(item, LinearLayout.LayoutParams(-2, -2).apply {
-                marginEnd = dp(POSTER_GAP_DP)
-            })
+            cards.addView(item)
         }
         bands += posters
-        movieResults.addView(HorizontalScrollView(this).apply {
-            movieScroller(this)
-            isHorizontalScrollBarEnabled = false
-            addView(cards)
-        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+        movieResults.addView(posterScroller(cards), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
     }
     for ((title, titles) in listOf("Top Picks for You" to movieFeedRecommended, "New Releases" to movieFeedNew, "Favorites" to favorites)) {
         if (titles.isNotEmpty()) {
