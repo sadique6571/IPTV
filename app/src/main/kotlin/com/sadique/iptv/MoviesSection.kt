@@ -719,7 +719,7 @@ internal fun MainActivity.continueRow(entry: MovieStore.ContinueEntry): View {
  * background: off-screen tiles (rows/rails below the fold) load on the
  * prefetch pool so they never queue behind the visible posters. */
 internal fun MainActivity.posterTile(posterUrl: String, title: String, backgroundLoad: Boolean = false,
-    subjectId: String = "", isSeries: Boolean = false, year: String = "", imageSize: Int = 320, fitPoster: Boolean = false,
+    subjectId: String = "", isSeries: Boolean = false, year: String = "", imageSize: Int = 320,
     deferLoad: ((() -> Unit) -> Unit)? = null): View {
     val tileView = FrameLayout(this)
     val initial = TextView(this).apply {
@@ -732,7 +732,7 @@ internal fun MainActivity.posterTile(posterUrl: String, title: String, backgroun
     }
     tileView.addView(initial, FrameLayout.LayoutParams(-1, -1))
     val poster = ImageView(this).apply {
-        scaleType = if (fitPoster) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+        scaleType = ImageView.ScaleType.CENTER_CROP
     }
     tileView.addView(poster, FrameLayout.LayoutParams(-1, -1))
     val load = {

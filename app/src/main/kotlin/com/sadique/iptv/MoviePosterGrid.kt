@@ -4,6 +4,8 @@ import android.graphics.Rect
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.ViewGroup
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
 import kotlin.math.max
 
 internal const val POSTER_WIDTH_DP = 88
@@ -11,11 +13,47 @@ internal const val POSTER_HEIGHT_DP = 93
 internal const val POSTER_PADDING_DP = 3
 internal const val POSTER_GAP_DP = 7
 
+/** Divide the visible width into compact columns. Rounding goes to individual cells,
+ * so the last cell ends exactly at the edge, including on non-integer TV densities. */
+private class PosterColumns(val width: Int, minWidth: Int, val gap: Int) {
+    val count = ((width + gap) / (minWidth + gap)).coerceAtLeast(1)
+    fun start(column: Int) = (width + gap) * column / count
+    fun size(column: Int) = start(column + 1) - start(column) - gap
+}
+
+private fun MainActivity.posterColumns(width: Int) =
+    PosterColumns(width, dp(POSTER_WIDTH_DP + POSTER_PADDING_DP * 2), dp(POSTER_GAP_DP))
+
+internal fun MainActivity.posterScroller(row: LinearLayout): HorizontalScrollView {
+    val scroller = object : HorizontalScrollView(this) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val columns = posterColumns(MeasureSpec.getSize(widthMeasureSpec))
+            for (i in 0 until row.childCount) {
+                val view = row.getChildAt(i)
+                val params = view.layoutParams as LinearLayout.LayoutParams
+                val width = columns.size(i % columns.count)
+                val gap = if (i == row.childCount - 1) 0 else columns.gap
+                if (params.width != width || params.marginEnd != gap) {
+                    params.width = width
+                    params.marginEnd = gap
+                    view.layoutParams = params
+                }
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+    }
+    movieScroller(scroller)
+    scroller.isHorizontalScrollBarEnabled = false
+    scroller.overScrollMode = View.OVER_SCROLL_NEVER
+    scroller.addView(row)
+    return scroller
+}
+
 /** Wrap the same cards used by the home rails. Keep their IDs and focus when the pane resizes. */
 internal class MoviePosterGrid(private val activity: MainActivity, private val above: View) : ViewGroup(activity) {
     private val gap = activity.dp(POSTER_GAP_DP)
     private var columns = 0
-    private var cellWidth = 0
+    private var geometry = activity.posterColumns(0)
     private var cellHeight = 0
 
     private val pending = mutableMapOf<Int, () -> Unit>()
@@ -47,17 +85,17 @@ internal class MoviePosterGrid(private val activity: MainActivity, private val a
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
-        cellWidth = 0
+        geometry = activity.posterColumns(width)
         cellHeight = 0
         for (i in 0 until childCount) {
             val card = getChildAt(i)
-            measureChild(card, widthMeasureSpec, heightMeasureSpec)
-            cellWidth = max(cellWidth, card.measuredWidth)
+            val cellWidth = geometry.size(i % geometry.count)
+            card.measure(MeasureSpec.makeMeasureSpec(cellWidth, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
             cellHeight = max(cellHeight, card.measuredHeight)
         }
-        val count = ((width + gap) / (cellWidth + gap)).coerceAtLeast(1)
-        if (columns != count) {
-            columns = count
+        if (columns != geometry.count) {
+            columns = geometry.count
             if (activity.isTv) linkMovieBands((0 until childCount).map(::getChildAt).chunked(columns), above)
         }
         val rows = (childCount + columns - 1) / columns
@@ -67,7 +105,7 @@ internal class MoviePosterGrid(private val activity: MainActivity, private val a
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         for (i in 0 until childCount) {
             val card = getChildAt(i)
-            val x = (i % columns) * (cellWidth + gap)
+            val x = geometry.start(i % columns)
             val y = (i / columns) * (cellHeight + gap)
             val start = if (layoutDirection == LAYOUT_DIRECTION_RTL) width - x - card.measuredWidth else x
             card.layout(start, y, start + card.measuredWidth, y + card.measuredHeight)

@@ -406,7 +406,6 @@ class MainActivity : Activity() {
     internal var moviesTab = MoviesTab.HOME
     internal lateinit var moviesTabRow: LinearLayout
     internal var moviesSeeAll: MoviesSeeAll? = null
-    internal var moviesGenre = "Action"
     // Downloads (mobile only, MoviesDownloads.kt): one active download
     // on its OWN executor — the shared `imports` executor is
     // single-thread, and a 35-minute download would block every
