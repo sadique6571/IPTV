@@ -55,9 +55,24 @@ jobs:
       - name: Run unit tests and Android lint
         run: |
           # --quiet: Gradle's default output logs every downloaded file
-          # and every lint warning (tens of thousands of lines). Errors
-          # still print, and the lint-error fallback below still runs.
+          # and every lint warning (tens of thousands of lines). Print
+          # failing test names and lint errors in the fallback below.
           if ! bash gradlew --quiet :app:testDebugUnitTest :app:lintDebug; then
+            if [ -d app/build/test-results/testDebugUnitTest ]; then
+              python3 - <<'PYTEST'
+          import pathlib
+          import xml.etree.ElementTree as xml
+          for report in pathlib.Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"):
+              root = xml.parse(report).getroot()
+              for case in root.findall("testcase"):
+                  failure = case.find("failure")
+                  if failure is None:
+                      failure = case.find("error")
+                  if failure is not None:
+                      print(f"FAILED {case.get('classname')}#{case.get('name')}: {failure.get('message', '')}")
+                      print((failure.text or "")[:2000])
+          PYTEST
+            fi
             if [ -f app/build/reports/lint-results-debug.xml ]; then
               python3 - <<'PYLINT'
           import xml.etree.ElementTree as xml
