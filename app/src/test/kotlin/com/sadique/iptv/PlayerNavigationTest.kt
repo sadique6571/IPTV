@@ -286,7 +286,7 @@ class PlayerNavigationTest {
             val expected = when (tab) {
                 // Mitti De Baway is represented by its dedicated episode
                 // section above the remaining Pakistani drama poster grid.
-                MoviesTab.SHOWS -> dramaCatalog.shows.filterNot { it.subjectId == MittiDeBawayStore.SUBJECT_ID }
+                MoviesTab.SHOWS -> dramaCatalog.shows.filterNot { it.subjectId == "pkd:mitti-de-baway" }
                 else -> titles.filterNot { it.isSeries }
             }
             val grid = grid()
