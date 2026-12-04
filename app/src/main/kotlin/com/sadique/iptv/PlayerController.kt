@@ -725,7 +725,7 @@ internal class PlayerController(
             // controls are the navigation path, not the surface.
             isFocusable = false
         }
-        screen.addView(playerView, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        screen.addView(playerView, 0, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         // Netflix-style subtitles (no black box, smaller text, close to
         // the bottom) — applied at every player creation, so a player
         // rebuild after stop() does not lose the style.

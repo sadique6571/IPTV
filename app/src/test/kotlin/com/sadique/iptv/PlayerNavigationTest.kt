@@ -103,6 +103,7 @@ class PlayerNavigationTest {
         assertEquals(70_000L, playback.position())
         assertFalse(currentVideoPlayer().playWhenReady)
         assertEquals(backup.url, currentVideoPlayer().currentMediaItem!!.localConfiguration!!.uri.toString())
+        assertTrue(screen.getChildAt(0) is PlayerView)
         assertEquals(backup.url, playingMovieUrl)
         assertEquals(backup.headers, playingMovieHeaders)
         assertEquals(backup.resolution, selectedQuality)
