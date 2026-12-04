@@ -122,6 +122,7 @@ internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true, resta
     stopWeb()
     selected = channel
     playingMovie = null
+    playingMittiEpisode = null
     playingMovieUrl = null
     playingMovieHeaders = emptyMap()
     // The list is one list now — the playing channel's row is always
@@ -255,8 +256,8 @@ internal fun MainActivity.applyControlVisibility() {
     val live = channel && selected?.web == false
     val visible = controlsVisible || !canAutoHidePlayerControls()
     updatePlayerPanelVisibility()
-    centerPlayButton.visibility = if ((movie || live) && playerController?.hasPlayer() == true &&
-        playerController?.wantsPlayback == false
+    centerPlayButton.visibility = if ((movie || live) && (if (playingMittiEpisode != null) !ytIsPlaying else
+        playerController?.hasPlayer() == true && playerController?.wantsPlayback == false)
     ) View.VISIBLE else View.GONE
     overlayBar.visibility = if (visible && (movie || channel)) View.VISIBLE else View.GONE
     metaChip.visibility = View.GONE
@@ -276,7 +277,7 @@ internal fun MainActivity.applyControlVisibility() {
     movieNextButton.visibility = if (channel || movie && nextMovieEpisode() != null) View.VISIBLE else View.GONE
     moviePrevButton.contentDescription = if (channel) "Previous channel" else "Previous episode"
     movieNextButton.contentDescription = if (channel) "Next channel" else "Next episode"
-    movieAudioButton.visibility = if (movie) View.VISIBLE else View.GONE
+    movieAudioButton.visibility = if (movie && playingMittiEpisode == null) View.VISIBLE else View.GONE
     movieCCButton.visibility = if (movie ||
         live && playerController?.hasCaptionTracks() == true
     ) View.VISIBLE else View.GONE
@@ -284,7 +285,8 @@ internal fun MainActivity.applyControlVisibility() {
         movieCCButton.isSelected = liveCaptions
         movieCCButton.contentDescription = if (liveCaptions) "Subtitles on" else "Subtitles off"
     }
-    val movieQualities = movie && currentMovieStreams.map { it.resolution }.filter { it > 0 }.distinct().size >= 2
+    val movieQualities = movie && (playingMittiEpisode != null ||
+        currentMovieStreams.map { it.resolution }.filter { it > 0 }.distinct().size >= 2)
     movieQualityButton.visibility = if ((movie || live) && videoOptions.isNotEmpty() ||
         movieQualities || playerController?.isTimeShifting == true
     ) View.VISIBLE else View.GONE
@@ -327,6 +329,16 @@ internal fun MainActivity.applyControlVisibility() {
 }
 
 internal fun MainActivity.togglePlayerPlayback() {
+    if (playingMittiEpisode != null) {
+        ytIsPlaying = !ytIsPlaying
+        val command = if (ytIsPlaying) "playVideo" else "pauseVideo"
+        web?.evaluateJavascript("window.iptvPlayer && window.iptvPlayer.$command()", null)
+        playPauseButton.setImageResource(if (ytIsPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+        if (!ytIsPlaying) saveMovieProgress()
+        applyControlVisibility()
+        showPlayerControls()
+        return
+    }
     val controller = playerController ?: return
     val resume = controller.togglePlayPause()
     // Pausing a movie saves its place at once — the periodic save runs
@@ -373,6 +385,24 @@ internal fun MainActivity.togglePlayerControls() {
 
 
 internal fun MainActivity.showQualityPopup(anchor: View) {
+    if (playingMittiEpisode != null) {
+        val popup = PlayerPopupMenu(this, anchor)
+        for (quality in listOf("Auto", "1080p", "720p", "480p")) {
+            popup.row(quality, { mittiQuality == quality }) {
+                mittiQuality = quality
+                val ytQuality = when (quality) {
+                    "1080p" -> "hd1080"
+                    "720p" -> "hd720"
+                    "480p" -> "large"
+                    else -> "default"
+                }
+                web?.evaluateJavascript("window.iptvPlayer && window.iptvPlayer.setPlaybackQuality('$ytQuality')", null)
+                popup.refresh()
+            }
+        }
+        popup.show()
+        return
+    }
     val channel = selected?.takeIf { playingMovie == null }
     val controller = playerController
     if (channel != null && controller?.isTimeShifting == true) {
@@ -543,16 +573,21 @@ internal fun MainActivity.playEmbed(videoId: String, loop: Boolean = true) {
     // play with loop=false (see the yt-live branch above) so a
     // restart is detected instead of replaying the finished stream.
     val isDirectWeb = videoId.startsWith("web:")
-    val isPlainVideo = videoId.matches(Regex("[A-Za-z0-9_-]{11}"))
+    val isMitti = videoId.startsWith("yt-mitti:")
+    val youtubeId = if (isMitti) videoId.substringAfter(':') else videoId
+    val isPlainVideo = youtubeId.matches(Regex("[A-Za-z0-9_-]{11}"))
     // The embed token currently showing (plain video ID or yt-channel
     // token) — a re-resolve returning the same token does not reload.
-    playingEmbedId = if (isPlainVideo || videoId.startsWith("yt-channel:")) videoId else null
-    val isYouTube = isPlainVideo || videoId.matches(Regex("yt-channel:UC[A-Za-z0-9_-]{22}"))
-    val loopParams = if (loop && isPlainVideo) "&amp;loop=1&amp;playlist=$videoId" else ""
+    playingEmbedId = if (isPlainVideo || videoId.startsWith("yt-channel:") || isMitti) videoId else null
+    val isYouTube = isPlainVideo || isMitti || videoId.matches(Regex("yt-channel:UC[A-Za-z0-9_-]{22}"))
+    val loopParams = if (loop && isPlainVideo && !isMitti) "&amp;loop=1&amp;playlist=$youtubeId" else ""
+    val mittiParams = if (isMitti) "&amp;cc_load_policy=1&amp;cc_lang_pref=en&amp;vq=hd1080" else ""
     val embedUrl = when {
         isDirectWeb -> ""
+        isMitti ->
+            "https://www.youtube-nocookie.com/embed/$youtubeId?autoplay=1&amp;playsinline=1&amp;controls=0&amp;modestbranding=1&amp;rel=0&amp;iv_load_policy=3&amp;disablekb=1&amp;fs=0&amp;enablejsapi=1$mittiParams"
         isPlainVideo ->
-            "https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&amp;playsinline=1&amp;controls=0&amp;modestbranding=1&amp;rel=0&amp;iv_load_policy=3&amp;disablekb=1&amp;fs=0&amp;enablejsapi=1$loopParams"
+            "https://www.youtube-nocookie.com/embed/$youtubeId?autoplay=1&amp;playsinline=1&amp;controls=0&amp;modestbranding=1&amp;rel=0&amp;iv_load_policy=3&amp;disablekb=1&amp;fs=0&amp;enablejsapi=1$loopParams"
         videoId.matches(Regex("yt-channel:UC[A-Za-z0-9_-]{22}")) ->
             "https://www.youtube-nocookie.com/embed/live_stream?channel=${videoId.substringAfter(':')}&amp;autoplay=1&amp;playsinline=1&amp;controls=0&amp;modestbranding=1&amp;rel=0&amp;iv_load_policy=3&amp;disablekb=1&amp;fs=0&amp;enablejsapi=1"
         videoId.matches(Regex("dm:[A-Za-z0-9]{5,12}")) ->
@@ -629,7 +664,24 @@ internal fun MainActivity.playEmbed(videoId: String, loop: Boolean = true) {
     // YouTube embeds report ENDED through the IFrame API so a live
     // stream that ends (broadcaster restart) re-resolves instead of
     // sitting on the related-videos end screen.
-    val apiScript = if (isYouTube) """
+    val apiScript = if (isYouTube && isMitti) """
+        <script src="https://www.youtube.com/iframe_api"></script>
+        <script>
+        window.iptvPlayer=null;
+        function onYouTubeIframeAPIReady() {
+          window.iptvPlayer = new YT.Player('ytplayer', { events: {
+            'onReady': function() { AndroidBridge.onYouTubeReady(); },
+            'onStateChange': function(e) {
+              AndroidBridge.onYouTubeState(e.data);
+            }
+          }});
+          setInterval(function(){
+            if(window.iptvPlayer && window.iptvPlayer.getDuration)
+              AndroidBridge.onYouTubeTimeUpdate(window.iptvPlayer.getCurrentTime(),window.iptvPlayer.getDuration());
+          },1000);
+        }
+        </script>
+    """.trimIndent() else if (isYouTube) """
         <script src="https://www.youtube.com/iframe_api"></script>
         <script>
         function onYouTubeIframeAPIReady() {
@@ -658,10 +710,29 @@ private class YtEndedBridge(private val activity: MainActivity) {
     fun onYouTubeEnded() {
         activity.runOnUiThread { activity.onEmbedEnded() }
     }
+
+    @JavascriptInterface
+    fun onYouTubeReady() {
+        activity.runOnUiThread { activity.onMittiEmbedReady() }
+    }
+
+    @JavascriptInterface
+    fun onYouTubeState(state: Int) {
+        activity.runOnUiThread { activity.onMittiEmbedState(state) }
+    }
+
+    @JavascriptInterface
+    fun onYouTubeTimeUpdate(position: Double, duration: Double) {
+        activity.runOnUiThread { activity.onMittiEmbedTime(position, duration) }
+    }
 }
 
 
 internal fun MainActivity.onEmbedEnded() {
+    if (playingMittiEpisode != null) {
+        onMittiEpisodeEnded()
+        return
+    }
     // A YouTube live stream ended (the broadcaster restarted it) —
     // re-resolve so the embed rejoins the live stream instead of
     // sitting on the related-videos end screen.
