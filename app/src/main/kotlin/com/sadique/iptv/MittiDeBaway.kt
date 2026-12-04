@@ -254,7 +254,6 @@ internal fun MainActivity.playMittiEpisode(episode: MittiDeBawayStore.Episode, p
     playingSeriesSeasons = emptyList()
     playingMovieUrl = "yt-mitti:${episode.videoId}"
     playingMovieHeaders = emptyMap()
-    savedMoviePosition = positionMs
     ytPositionMs = positionMs
     ytDurationMs = 0L
     ytIsPlaying = true
