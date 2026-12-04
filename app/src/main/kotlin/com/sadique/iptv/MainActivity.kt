@@ -301,10 +301,9 @@ class MainActivity : Activity() {
     internal var stoppedForBackground = false
     internal var updateDownloadDialog: AlertDialog? = null
 
-    // MovieBox movies (v1): a full-screen overlay over the Live TV layout.
-    // Movies play in the SAME ExoPlayer and never touch the channel store —
-    // a signed movie URL must never land in Recent or last-channel, or the
-    // app would auto-play an expired link on the next launch.
+    // Movies and series use the in-app playback controls without entering
+    // channel history. MovieBox files use ExoPlayer; Mitti De Baway uses
+    // Green TV's official YouTube embed and keeps its own resume position.
     internal lateinit var movieBox: MovieBox
     internal lateinit var movieStore: MovieStore
     // The Movies overlay builds on first open, not at startup —
@@ -349,6 +348,19 @@ class MainActivity : Activity() {
     // movie's position is saved to Continue Watching.
     internal var movieProgressTick = 0
     internal var playingMovie: MovieBox.Movie? = null
+    internal var playingMittiEpisode: MittiDeBawayStore.Episode? = null
+    internal var mittiQuality = "1080p"
+    internal var ytPositionMs = 0L
+    internal var ytDurationMs = 0L
+    internal var ytIsPlaying = false
+    internal var ytSeekOnReadyMs: Long? = null
+    internal var mittiEpisodeRefreshPending = false
+    internal val mittiFeedRefreshRunnable = object : Runnable {
+        override fun run() {
+            if (moviesOpen && moviesTab == MoviesTab.SHOWS) refreshMittiEpisodesInBackground()
+            mainHandler.postDelayed(this, 6 * 60 * 60 * 1000L)
+        }
+    }
     internal var playingMovieUrl: String? = null
     internal var playingMovieHeaders: Map<String, String> = emptyMap()
     private var savedMoviePosition = 0L
@@ -391,6 +403,7 @@ class MainActivity : Activity() {
     // Movies home feed (v2.0.27): New / Recommended / Series sections,
     // loaded once per app run in the background.
     internal val dramaCatalog by lazy { PakistaniDramas(applicationContext) }
+    internal val mittiDeBawayStore by lazy { MittiDeBawayStore(applicationContext) }
     internal val providerCatalog by lazy { ProviderCatalog(applicationContext) }
     internal val posterWorker = Executors.newSingleThreadExecutor()
     internal val posterMisses = HashSet<String>() // accessed only on posterWorker
@@ -430,10 +443,10 @@ class MainActivity : Activity() {
     internal val seekUpdater = object : Runnable {
         override fun run() {
             val controller = playerController
-            if (!seekable || controller == null) return
+            if (!seekable || (controller == null && playingMittiEpisode == null)) return
             if (!scrubbing) {
-                val position = controller.position()
-                val duration = controller.duration()
+                val position = moviePositionMs()
+                val duration = movieDurationMs()
                 if (duration > 0) {
                     seekBar.max = (duration / 1000).toInt()
                     seekBar.progress = (position / 1000).toInt()
@@ -1031,7 +1044,7 @@ class MainActivity : Activity() {
                         // movie. The real seek happens once, on release
                         // (onStopTrackingTouch) — a tap on the bar also
                         // ends there, so tap-to-jump still works.
-                        updateMovieTimes(progress * 1000L, playerController?.duration() ?: 0L)
+                        updateMovieTimes(progress * 1000L, movieDurationMs())
                     }
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar) {
@@ -1040,7 +1053,8 @@ class MainActivity : Activity() {
                 }
                 override fun onStopTrackingTouch(seekBar: SeekBar) {
                     scrubbing = false
-                    playerController?.seekTo(seekBar.progress * 1000L)
+                    if (playingMittiEpisode != null) seekMittiTo(seekBar.progress * 1000L)
+                    else playerController?.seekTo(seekBar.progress * 1000L)
                     scheduleHideControls()
                 }
             })
@@ -1548,7 +1562,7 @@ class MainActivity : Activity() {
             outState.putBoolean("movie_is_series", movie.isSeries)
             outState.putInt("movie_season", playingEpisodeSeason)
             outState.putInt("movie_episode", playingEpisodeEpisode)
-            outState.putLong(STATE_MOVIE_POS, if (stoppedForBackground) savedMoviePosition else playerController?.position() ?: 0L)
+            outState.putLong(STATE_MOVIE_POS, if (stoppedForBackground) savedMoviePosition else moviePositionMs())
             outState.putStringArrayList(
                 STATE_MOVIE_HEADERS,
                 ArrayList(playingMovieHeaders.map { (k, v) -> "$k\u0001$v" }),
@@ -1578,9 +1592,13 @@ class MainActivity : Activity() {
         } else if (playingMovie != null) {
             // TV returns to the full-width catalog. Phones keep their mini player.
             val lastMovieId = playingMovie?.subjectId
+            val returnToMitti = playingMittiEpisode != null
             val returnToDetails = currentMovieDetails != null && movieDetailsRendered
             if (isTv) stopCurrentPlayback()
-            if (returnToDetails) openMoviesToDetails(lastMovieId) else openMovies()
+            if (returnToDetails) openMoviesToDetails(lastMovieId) else {
+                openMovies()
+                if (returnToMitti) selectMoviesTab(MoviesTab.SHOWS)
+            }
         } else if (isTv) {
             returnToChannelList()
         } else {
@@ -1999,11 +2017,10 @@ class MainActivity : Activity() {
             val movie = playingMovie
             val url = playingMovieUrl
             if (movie != null && url != null) {
-                resumeSavedPlayback(
-                    movie, url, playingMovieHeaders, savedMoviePosition,
-                    episodeSeason = playingEpisodeSeason,
-                    episodeNumber = playingEpisodeEpisode,
-                )
+                val mitti = playingMittiEpisode
+                if (mitti != null) playMittiEpisode(mitti, savedMoviePosition)
+                else resumeSavedPlayback(movie, url, playingMovieHeaders, savedMoviePosition,
+                    episodeSeason = playingEpisodeSeason, episodeNumber = playingEpisodeEpisode)
             } else {
                 selected?.let { play(it) }
             }
@@ -2025,7 +2042,7 @@ class MainActivity : Activity() {
         NetworkUsage.reset()
         // Capture the movie position BEFORE stopPlayback releases the player,
         // so coming back from background resumes the movie where it left off.
-        if (playingMovie != null) savedMoviePosition = playerController?.position() ?: savedMoviePosition
+        if (playingMovie != null) savedMoviePosition = moviePositionMs()
         saveMovieProgress()
         stopPlayback()
         stoppedForBackground = true
@@ -2039,6 +2056,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(mittiFeedRefreshRunnable)
         playerMenu?.dismiss(false)
         // Never leak the update download dialog across a rotation/destroy.
         updateDownloadDialog?.dismiss()
@@ -2068,10 +2086,14 @@ class MainActivity : Activity() {
         // still in memory. Anything else (channel, resume without
         // rendered details) keeps the old behaviour.
         val wasMovie = playingMovie != null
+        val wasMittiEpisode = playingMittiEpisode != null
         val details = currentMovieDetails
         stopCurrentPlayback()
         if (wasMovie && details != null && movieDetailsRendered) {
             openMoviesToDetails()
+        } else if (wasMittiEpisode && moviesOpen) {
+            showMoviesList()
+            renderCurrentMoviesTab()
         } else {
             focusBrowse(stoppedChannel)
         }
@@ -2087,6 +2109,7 @@ class MainActivity : Activity() {
         stopPlayback()
         selected = null
         playingMovie = null
+        playingMittiEpisode = null
         playingMovieUrl = null
         playingMovieHeaders = emptyMap()
         movieEnded = false

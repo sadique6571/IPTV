@@ -68,7 +68,22 @@ import java.util.concurrent.Executors
  * length; the seek UI updates at once (the 500ms ticker catches up
  * after). */
 internal fun MainActivity.seekMovieBy(deltaMs: Long) {
-    val controller = playerController ?: return
+    val controller = playerController
+    if (playingMittiEpisode != null) {
+        if (!seekable) return
+        val duration = ytDurationMs
+        val target = (ytPositionMs + deltaMs).coerceIn(0L, duration.takeIf { it > 0 } ?: Long.MAX_VALUE)
+        seekMittiTo(target)
+        showSeekIndicator(deltaMs)
+        if (duration > 0) {
+            seekBar.max = (duration / 1000).toInt()
+            seekBar.progress = (target / 1000).toInt()
+            updateMovieTimes(target, duration)
+        }
+        showPlayerControls()
+        return
+    }
+    if (controller == null) return
     if (!seekable) return
     val duration = controller.duration()
     val target = if (duration > 0) {
@@ -93,6 +108,14 @@ internal fun MainActivity.seekMovieBy(deltaMs: Long) {
  * for series), then it plays at the saved position — the same quality
  * as before when it is still available. */
 internal fun MainActivity.resumeMovie(entry: MovieStore.ContinueEntry, fullscreenOnSuccess: Boolean = isTv) {
+    if (entry.subjectId == MittiDeBawayStore.SUBJECT_ID) {
+        val episode = mittiDeBawayStore.episode(entry.episode) ?: return
+        val (savedPosition, savedDuration) = mittiDeBawayStore.position(episode.number)
+        val position = savedPosition.takeIf { savedDuration > 0 && it < savedDuration } ?: entry.positionMs
+        playMittiEpisode(episode, position)
+        applyFullScreen(fullscreenOnSuccess)
+        return
+    }
     val startedAt = android.os.SystemClock.elapsedRealtime()
     val request = ++movieResumeRequest
     ensureMoviesView()
@@ -178,10 +201,14 @@ internal fun MainActivity.resumeMovie(entry: MovieStore.ContinueEntry, fullscree
 internal fun MainActivity.saveMovieProgress(ended: Boolean = false) {
     val movie = playingMovie ?: return
     if (movie.subjectId.isEmpty() || movieEnded) return
-    val controller = playerController ?: return
-    val position = controller.position()
-    val duration = controller.duration()
+    val controller = playerController
+    if (controller == null && playingMittiEpisode == null) return
+    val position = moviePositionMs()
+    val duration = movieDurationMs()
     if (!ended && (duration <= 0 || position < MIN_SAVE_POSITION_MS)) return
+    if (playingMittiEpisode != null && duration > 0) {
+        mittiDeBawayStore.savePosition(playingEpisodeEpisode, position, duration)
+    }
     val entry = MovieStore.ContinueEntry(
         subjectId = movie.subjectId,
         title = movie.title,
@@ -221,6 +248,13 @@ private fun MainActivity.setMovieDetailsAction(
 
 
 internal fun MainActivity.openMovieDetails(movie: MovieBox.Movie, enterEpisodes: Boolean = false) {
+    if (movie.subjectId == MittiDeBawayStore.SUBJECT_ID) {
+        moviesTab = MoviesTab.SHOWS
+        markChipByTag(moviesTabRow, moviesTab)
+        renderCurrentMoviesTab()
+        showMoviesList()
+        return
+    }
     initialDetailsFocusPending = isTv
     initialEpisodeFocus = enterEpisodes
     movieResumeRequest++
@@ -786,6 +820,7 @@ internal fun MainActivity.playMovieStream(
     // A new movie replaces the old one — save the old movie's place
     // in Continue Watching before the player switches streams.
     saveMovieProgress()
+    playingMittiEpisode = null
     movieProgressTick = 0
     stopWeb()
     selected = null
@@ -935,7 +970,7 @@ internal fun isEnglishCaption(language: String?): Boolean {
 }
 
 internal fun MainActivity.hasMovieCaptions() =
-    currentSubtitle != null || playerController?.englishCaptionOverride() != null
+    playingMittiEpisode != null || currentSubtitle != null || playerController?.englishCaptionOverride() != null
 
 /** Subtitle for the stream about to play: the English caption fetched
  * for this episode/title at resolve time (first), else the title's
@@ -976,6 +1011,13 @@ internal fun MainActivity.loadMovieCaption() {
 
 /** CC on/off for the playing title (player CC button). */
 internal fun MainActivity.toggleSubtitles() {
+    if (playingMittiEpisode != null) {
+        subtitlesEnabled = !subtitlesEnabled
+        setMittiCaptionState(subtitlesEnabled)
+        updateCCButton()
+        showPlayerControls()
+        return
+    }
     if (!hasMovieCaptions()) return
     subtitlesEnabled = !subtitlesEnabled
     playerController?.applySubtitlesEnabled(subtitlesEnabled)
@@ -1190,6 +1232,22 @@ internal class PlayerPopupMenu(private val activity: MainActivity, val anchor: V
  * open (Back closes it). */
 internal fun MainActivity.showSubtitlePopup(anchor: View) {
     val popup = PlayerPopupMenu(this, anchor)
+    if (playingMittiEpisode != null) {
+        popup.row("English subtitles", { subtitlesEnabled }) {
+            subtitlesEnabled = true
+            setMittiCaptionState(true)
+            updateCCButton()
+            popup.refresh()
+        }
+        popup.row("Off", { !subtitlesEnabled }) {
+            subtitlesEnabled = false
+            setMittiCaptionState(false)
+            updateCCButton()
+            popup.refresh()
+        }
+        popup.show()
+        return
+    }
     lateinit var preview: TextView
     popup.onRefresh = {
         preview.textSize = subtitleSizeSp
@@ -1232,6 +1290,16 @@ internal fun MainActivity.showSubtitlePopup(anchor: View) {
 /** Play the previous/next episode from the player (Prev/Next buttons).
  * Resolves the episode in the background on demand (no prefetch). */
 internal fun MainActivity.playAdjacentEpisode(delta: Int) {
+    if (playingMittiEpisode != null) {
+        val target = mittiDeBawayStore.episode(playingEpisodeEpisode + delta)
+        if (target == null) {
+            toast(if (delta > 0) "Latest episode chal raha hai." else "Pehla episode hai.")
+            return
+        }
+        val (savedPosition, savedDuration) = mittiDeBawayStore.position(target.number)
+        playMittiEpisode(target, savedPosition.takeIf { savedDuration > 0 } ?: 0L)
+        return
+    }
     val movie = playingMovie ?: return
     val season = playingEpisodeSeason
     val episode = playingEpisodeEpisode
@@ -1313,6 +1381,13 @@ internal fun MainActivity.restoreMoviePlayback(saved: Bundle?) {
     val url = saved.getString(STATE_MOVIE_URL) ?: return
     val title = saved.getString(STATE_MOVIE_TITLE).orEmpty()
     val position = saved.getLong(STATE_MOVIE_POS, 0L)
+    if (url.startsWith("yt-mitti:")) {
+        val episode = mittiDeBawayStore.episode(saved.getInt("movie_episode", 0)) ?: return
+        openMovies()
+        selectMoviesTab(MoviesTab.SHOWS)
+        playMittiEpisode(episode, position)
+        return
+    }
     val headers = saved.getStringArrayList(STATE_MOVIE_HEADERS).orEmpty()
         .mapNotNull { raw ->
             val parts = raw.split("\u0001")
@@ -1387,7 +1462,9 @@ internal fun adjacentEpisode(
 }
 
 internal fun MainActivity.nextMovieEpisode(): SeriesEpisode? =
-    adjacentEpisode(playingSeriesSeasons, playingEpisodeSeason, playingEpisodeEpisode, 1)
+    if (playingMittiEpisode != null && mittiDeBawayStore.episode(playingEpisodeEpisode + 1) != null)
+        SeriesEpisode(1, MovieBox.EpisodeRef(playingEpisodeEpisode + 1))
+    else adjacentEpisode(playingSeriesSeasons, playingEpisodeSeason, playingEpisodeEpisode, 1)
 
 private fun MainActivity.upNextKey() =
     "${playingMovie?.subjectId}:${playingEpisodeSeason}:${playingEpisodeEpisode}"
@@ -1431,6 +1508,11 @@ internal fun MainActivity.resumeSavedPlayback(
     movie: MovieBox.Movie, url: String, headers: Map<String, String>, position: Long,
     episodeSeason: Int, episodeNumber: Int,
 ) {
+    if (movie.subjectId == MittiDeBawayStore.SUBJECT_ID) {
+        val episode = mittiDeBawayStore.episode(episodeNumber) ?: return
+        playMittiEpisode(episode, position)
+        return
+    }
     if (url.startsWith("file:") || movie.subjectId.isBlank()) {
         // A local file has no alternate qualities — drop any stale
         // stream list so the quality switcher cannot offer another

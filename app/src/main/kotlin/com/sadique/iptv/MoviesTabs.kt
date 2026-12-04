@@ -80,7 +80,7 @@ internal fun MainActivity.renderCurrentMoviesTab() {
     } else when (moviesTab) {
         MoviesTab.HOME -> renderMoviesHome()
         MoviesTab.MOVIES -> renderCatalogGrid("Movies", movieCatalog.filterNot { it.isSeries })
-        MoviesTab.SHOWS -> renderCatalogGrid("Pakistani dramas", dramaCatalog.shows)
+        MoviesTab.SHOWS -> renderMittiDeBawaySection()
         MoviesTab.MY_LIST -> renderMyList()
         MoviesTab.DOWNLOADS -> renderDownloads()
     }

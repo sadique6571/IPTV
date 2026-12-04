@@ -17,6 +17,8 @@ Free online TV channels for Android TV / Google TV. Kotlin, AndroidX Media3
   up/down in fullscreen or while the player has focus
 - Sleep timer, buffering indicator, automatic retry with backoff
 - YouTube/Dailymotion links play through an embedded WebView fallback
+- TV Shows includes Mitti De Baway episodes from Green TV's official YouTube
+  channel, with app seek/resume, English captions, and automatic episode feed refresh
 
 Movies and series use a third-party MovieBox resolver. For series, select a season and episode before choosing a quality. A title being listed does not guarantee that a playable link is available in your region. If an episode fails to load, select it again to retry.
 
@@ -44,7 +46,7 @@ old build command still works.
 
 ## Pakistani TV dramas
 
-TV Shows lists Pakistani broadcasters’ dramas. Search also includes international titles. The bundled credits and poster links come from [Dramas.pk](https://dramas.pk/Dramas/). Daily schedule additions use [TVmaze](https://www.tvmaze.com/api) metadata under [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/).
+TV Shows lists Pakistani broadcasters’ dramas. Search also includes international titles. The bundled credits and poster links come from [Dramas.pk](https://dramas.pk/Dramas/). Daily schedule additions use [TVmaze](https://www.tvmaze.com/api) metadata under [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/). Mitti De Baway is embedded from Green TV's official YouTube channel because no separate authorized episode stream was found; the app checks that channel's public feed for new episodes.
 
 ## Notes
 

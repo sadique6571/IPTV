@@ -83,7 +83,7 @@ class PlayerNavigationTest {
         assertNull(movieResults.findViewWithTag<View>("poster:series"))
         assertNotNull(movieResults.findViewWithTag<View>("poster:pkd:dar-e-nijaat"))
         assertTrue(dramaCatalog.shows.all { it.isSeries && it.channelName.isNotBlank() })
-        assertEquals("poster:${dramaCatalog.shows.first().subjectId}", firstFocusableDeep(movieResults)?.tag)
+        assertEquals("mitti-episode:${mittiDeBawayStore.episodes().last().number}", firstFocusableDeep(movieResults)?.tag)
     }
 
     @Test fun allBuiltinChannelLogosDecodeAndSurviveExpiredRemoteIcons() = with(activity) {
@@ -284,7 +284,9 @@ class PlayerNavigationTest {
             selectMoviesTab(tab)
             layout()
             val expected = when (tab) {
-                MoviesTab.SHOWS -> dramaCatalog.shows
+                // Mitti De Baway is represented by its dedicated episode
+                // section above the remaining Pakistani drama poster grid.
+                MoviesTab.SHOWS -> dramaCatalog.shows.filterNot { it.subjectId == "pkd:mitti-de-baway" }
                 else -> titles.filterNot { it.isSeries }
             }
             val grid = grid()
