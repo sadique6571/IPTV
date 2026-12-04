@@ -487,7 +487,13 @@ internal class MovieBox(context: Context) {
      */
     internal fun englishCaptionUrl(lookup: CaptionLookup): String? {
         val (streamId, subjectId, detailPath) = lookup
-        val url = "https://themoviebox.xyz/wefeed-h5api-bff/subject/caption" +
+        // Caption host is vidiomoviebox.xyz, not themoviebox.xyz:
+        // themoviebox.xyz resets connections on some networks (the
+        // user's browser got ERR_CONNECTION_RESET for it), so the
+        // caption fetch always failed there ("Retry"). vidiomoviebox.xyz
+        // already serves the H5 play endpoint and answers the caption
+        // endpoint with the same English tracks.
+        val url = "https://vidiomoviebox.xyz/wefeed-h5api-bff/subject/caption" +
             "?format=MP4&id=${urlEncode(streamId)}&subjectId=${urlEncode(subjectId)}" +
             "&detailPath=${urlEncode(detailPath)}"
         captionCache.get(url)?.let { (cached, timestamp) ->
