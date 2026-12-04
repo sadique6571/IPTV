@@ -820,7 +820,7 @@ internal fun MainActivity.playMovieStream(
     // Use the title-filled copy when the blank-title heal ran above,
     // so the meta line shows the title too (not just the top bar).
     setMovieMeta(playingMovie ?: movie, episodeSeason, episodeNumber)
-    playPauseButton.setImageResource(R.drawable.ic_pause)
+    playPauseButton.setImageResource(if (autoplay) R.drawable.ic_pause else R.drawable.ic_play)
     videoOptions = emptyList()
     selectedVideoIndex = -1
     seekable = false
@@ -838,15 +838,15 @@ internal fun MainActivity.playMovieStream(
     // Fallback file: another resolved quality of the same episode/movie.
     // If the file server refuses the first URL (rate limit / dead link),
     // the player tries this one before giving up.
-    val backupUrl = currentMovieStreams.firstOrNull { it.url != url }?.url
-    playerController?.play(url, headers, backup = backupUrl, subtitle = subtitleConfig, movieStartedAt = startedAt)
+    val backup = currentMovieStreams.takeIf { streams -> streams.any { it.url == url } }
+        ?.firstOrNull { it.url != url }
+    playerController?.play(url, headers, movieBackup = backup, subtitle = subtitleConfig,
+        movieStartedAt = startedAt, startPositionMs = positionMs, autoplay = autoplay)
     captionTask?.cancel(true)
     captionRequest++
     captionLookup = currentMovieStreams.firstOrNull { it.url == url }?.captionLookup
     captionStatus = "English unavailable"
     if (subtitleConfig == null) loadMovieCaption()
-    if (positionMs > 0) playerController?.seekTo(positionMs)
-    if (!autoplay && playerController?.wantsPlayback == true) playerController?.togglePlayPause()
     bringPlayerOverlaysToFront()
     showPlayerControls()
     // A movie hides the browse pane on side-by-side screens — focus

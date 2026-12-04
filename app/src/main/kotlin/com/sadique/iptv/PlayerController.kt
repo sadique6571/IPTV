@@ -51,6 +51,7 @@ internal class PlayerController(
         fun onPlayingChanged(isPlaying: Boolean)
         fun onTracksChanged(options: List<VideoOption>, selectedIndex: Int)
         fun onSeekableChanged(seekable: Boolean, durationMs: Long)
+        fun onMovieBackupSwitch(stream: MovieBox.MovieStream)
         fun onLiveBackupSwitch()
         fun onLiveBackupFailed()
         fun onLiveBufferChanged(message: String)
@@ -87,6 +88,8 @@ internal class PlayerController(
     internal var bufferedQualityLabel: String? = null
         private set
     private var backupUrl: String? = null
+    private var movieBackup: MovieBox.MovieStream? = null
+    private var pendingMovieSeekMs: Long? = null
     private var backupMessage: String? = null
     private var failAfterBackupFailure = false
     private var backupAttempted = false
@@ -130,7 +133,11 @@ internal class PlayerController(
             when (state) {
                 Player.STATE_BUFFERING -> {
                     events.onBuffering(true)
-                    val monitoringBackup = liveChannel && backupAttempted && failAfterBackupFailure
+                    if (!liveChannel) {
+                        armMovieBufferTimeout()
+                        return
+                    }
+                    val monitoringBackup = backupAttempted && failAfterBackupFailure
                     if ((backupUrl != null || monitoringBackup) && !isTimeShifting && player?.playWhenReady == true) {
                         bufferEvents++
                         // Fail over after 15s of buffering (was 20s).
@@ -144,6 +151,7 @@ internal class PlayerController(
                     }
                 }
                 Player.STATE_READY -> {
+                    if (player?.playbackState == Player.STATE_READY) pendingMovieSeekMs = null
                     startupDeadline = null
                     events.onBuffering(false)
                     reportSeekable()
@@ -166,6 +174,10 @@ internal class PlayerController(
                 }
                 Player.STATE_IDLE -> events.onBuffering(false)
             }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!liveChannel) armMovieBufferTimeout()
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -318,6 +330,7 @@ internal class PlayerController(
         liveQuality: String? = null, backupMessage: String? = null,
         failAfterBackupFailure: Boolean = false, fallbackAlready: Boolean = false,
         primaryDeadline: Long? = null, movieStartedAt: Long? = null,
+        movieBackup: MovieBox.MovieStream? = null, startPositionMs: Long = 0L, autoplay: Boolean = true,
     ) {
         retryHandler.removeCallbacksAndMessages(null)
         stopTimeShift()
@@ -332,6 +345,7 @@ internal class PlayerController(
         bufferEvents = 0
         liveChannel = live
         wantedLiveQuality = liveQuality
+        this.movieBackup = movieBackup
         backupUrl = backup
         this.backupMessage = backupMessage
         this.failAfterBackupFailure = failAfterBackupFailure
@@ -347,9 +361,28 @@ internal class PlayerController(
         val active = player ?: return
         selectTrack(null)
         if (live) setLiveCaptions(liveCaptionsEnabled) else applySubtitlesEnabled(subtitlesEnabled)
-        active.setMediaItem(mediaItemFor(url))
-        active.playWhenReady = true
+        setPlaybackItem(active, mediaItemFor(url), startPositionMs)
+        active.playWhenReady = autoplay
         active.prepare()
+    }
+
+    private fun setPlaybackItem(active: ExoPlayer, item: MediaItem, startMs: Long = position()) {
+        if (liveChannel) {
+            pendingMovieSeekMs = null
+            active.setMediaItem(item)
+        } else {
+            val target = startMs.coerceAtLeast(0L)
+            pendingMovieSeekMs = target
+            active.setMediaItem(item, target)
+        }
+    }
+
+    private fun armMovieBufferTimeout() {
+        retryHandler.removeCallbacks(bufferTimeout)
+        val active = player ?: return
+        if (movieBackup != null && active.playWhenReady && active.playbackState == Player.STATE_BUFFERING) {
+            retryHandler.postDelayed(bufferTimeout, BUFFER_FAILOVER_MS)
+        }
     }
 
     fun attachMovieCaption(config: MediaItem.SubtitleConfiguration): Boolean {
@@ -361,8 +394,7 @@ internal class PlayerController(
             return true
         }
         currentSubtitleConfig = config
-        val position = active.currentPosition.coerceAtLeast(0L)
-        active.setMediaItem(item.buildUpon().setSubtitleConfigurations(listOf(config)).build(), position)
+        setPlaybackItem(active, item.buildUpon().setSubtitleConfigurations(listOf(config)).build())
         active.prepare()
         return true
     }
@@ -381,9 +413,10 @@ internal class PlayerController(
             }
             return
         }
-        active.setMediaItem(mediaItemFor(url))
+        val restartAt = if (active.playbackState == Player.STATE_ENDED) 0L else position()
+        setPlaybackItem(active, mediaItemFor(url), restartAt)
         active.prepare()
-        active.playWhenReady = true
+        if (liveChannel) active.playWhenReady = true
     }
 
     /** Returns true when playback is set to play after the toggle
@@ -513,7 +546,16 @@ internal class PlayerController(
             swapToBuffer(active, positionMs)
             return
         }
-        active.seekTo(positionMs)
+        if (liveChannel) {
+            active.seekTo(positionMs)
+            return
+        }
+        // Keep the latest user intent until the new position is ready, even if a source fails mid-seek.
+        val target = positionMs.coerceAtLeast(0L)
+        pendingMovieSeekMs = target
+        active.seekTo(target)
+        if (active.playbackState == Player.STATE_READY) pendingMovieSeekMs = null
+        armMovieBufferTimeout()
     }
 
     val wantsPlayback get() = if (timeShift != null && bufferUri == null) wantsBufferedPlayback
@@ -541,7 +583,7 @@ internal class PlayerController(
         selector.setParameters(selector.buildUponParameters().setOverrideForType(choice.override))
     }
 
-    fun position(): Long = player?.currentPosition ?: 0L
+    fun position(): Long = pendingMovieSeekMs ?: player?.currentPosition?.coerceAtLeast(0L) ?: 0L
 
     fun duration(): Long {
         val value = player?.duration ?: C.TIME_UNSET
@@ -589,6 +631,8 @@ internal class PlayerController(
         pendingCaption = null
         firstFrameStartedAt = null
         liveChannel = false
+        pendingMovieSeekMs = null
+        movieBackup = null
         backupUrl = null
         player?.removeListener(playerListener)
         player?.release()
@@ -753,8 +797,19 @@ internal class PlayerController(
         events.onLiveBackupFailed()
     }
 
-    private fun useBackup(): Boolean {
+    internal fun useBackup(): Boolean {
         if (isTimeShifting) return false
+        if (!liveChannel) {
+            val stream = movieBackup ?: return false
+            val active = player ?: return false
+            val positionMs = position()
+            val autoplay = active.playWhenReady
+            // play() consumes the one alternate and installs its own HTTP headers.
+            play(stream.url, stream.headers, subtitle = currentSubtitleConfig ?: pendingCaption,
+                movieStartedAt = firstFrameStartedAt, startPositionMs = positionMs, autoplay = autoplay)
+            events.onMovieBackupSwitch(stream)
+            return true
+        }
         val url = backupUrl ?: return false
         val active = player ?: return false
         retryHandler.removeCallbacksAndMessages(null)
@@ -857,9 +912,8 @@ internal class PlayerController(
         if (parseFailure && !triedHlsFallback && ".m3u8" !in url.lowercase()) {
             triedHlsFallback = true
             events.onError("Trying another stream format…")
-            active.setMediaItem(mediaItemFor(url, forceHls = true))
+            setPlaybackItem(active, mediaItemFor(url, forceHls = true))
             active.prepare()
-            active.playWhenReady = true
             return
         }
         if (liveChannel && backupFailed) return
@@ -867,14 +921,9 @@ internal class PlayerController(
             failLiveBackup()
             return
         }
-        // Permanent HTTP errors (404/403 — the stream is gone from
-        // this server) never heal on retry, so do not burn all 5
-        // attempts on them: a live channel still tries its backup
-        // feed once (a different URL), everything else fails at once
-        // with the friendly message. Timeouts and network errors
-        // keep the full retry loop below.
+        // A missing file or rejected byte range may still work on the alternate.
         if (isPermanentHttpError(error)) {
-            if (liveChannel && useBackup()) return
+            if (useBackup()) return
             events.onError(friendlyMessage(error) + " Select the stream again to reconnect.")
             return
         }
@@ -898,7 +947,6 @@ internal class PlayerController(
                 retryHandler.postDelayed({
                     if (player === active && currentUrl == url) {
                         active.prepare()
-                        active.playWhenReady = true
                     }
                 }, delay)
                 return
@@ -916,9 +964,8 @@ internal class PlayerController(
             events.onError("Connection lost. Retrying in ${delay / 1000}s… " +
                 "(attempt $retryCount of $MAX_RETRIES)")
             retryHandler.postDelayed({
-                if (currentUrl == url) {
+                if (player === active && currentUrl == url) {
                     active.prepare()
-                    active.playWhenReady = true
                 }
             }, delay)
             return
