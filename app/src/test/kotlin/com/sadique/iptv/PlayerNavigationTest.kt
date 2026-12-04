@@ -80,7 +80,23 @@ class PlayerNavigationTest {
         assertNull(movieResults.findViewWithTag<View>("poster:series"))
         selectMoviesTab(MoviesTab.SHOWS)
         layout()
-        assertEquals("poster:series", firstFocusableDeep(movieResults)?.tag)
+        assertNull(movieResults.findViewWithTag<View>("poster:series"))
+        assertNotNull(movieResults.findViewWithTag<View>("poster:pkd:dar-e-nijaat"))
+        assertTrue(dramaCatalog.shows.all { it.isSeries && it.channelName.isNotBlank() })
+        assertEquals("poster:${dramaCatalog.shows.first().subjectId}", firstFocusableDeep(movieResults)?.tag)
+    }
+
+    @Test fun allBuiltinChannelLogosDecodeAndSurviveExpiredRemoteIcons() = with(activity) {
+        val channels = assets.open("verified-channels.m3u").use { Playlist.parse(Playlist.read(it)) }
+        assertTrue(channels.size >= 74)
+        for (channel in channels) {
+            val remote = mapOf(channel.tamashaSlug to "https://example.invalid/expired")
+            val logo = channel.copy(logo = "").logoCandidates(channels, remote).first()
+            assertEquals(channel.name, channel.logo, logo)
+            val id = resources.getIdentifier(logo.removePrefix("asset:"), "drawable", packageName)
+            assertTrue(channel.name, id != 0)
+            assertNotNull(channel.name, android.graphics.BitmapFactory.decodeResource(resources, id))
+        }
     }
 
     // Read the replacement Media3 player's timeline as well as the controller's pending target.
@@ -268,7 +284,7 @@ class PlayerNavigationTest {
             selectMoviesTab(tab)
             layout()
             val expected = when (tab) {
-                MoviesTab.SHOWS -> titles.filter { it.isSeries }
+                MoviesTab.SHOWS -> dramaCatalog.shows
                 else -> titles.filterNot { it.isSeries }
             }
             val grid = grid()

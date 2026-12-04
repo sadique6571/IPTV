@@ -42,6 +42,10 @@ GitHub release. The in-app updater looks for the `IPTV.apk` asset.
 `build-apk.sh` is a thin wrapper around `./gradlew assembleDebug`, kept so the
 old build command still works.
 
+## Pakistani TV dramas
+
+TV Shows lists Pakistani broadcasters’ dramas. Search also includes international titles. The bundled credits and poster links come from [Dramas.pk](https://dramas.pk/Dramas/). Daily schedule additions use [TVmaze](https://www.tvmaze.com/api) metadata under [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/).
+
 ## Notes
 
 - Media3 is pinned to 1.9.2: it is the newest stable that still builds against

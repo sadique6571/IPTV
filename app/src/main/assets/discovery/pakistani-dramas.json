@@ -1,0 +1,424 @@
+[
+  {
+    "id": "pkd:dar-e-nijaat",
+    "title": "Dar-e-Nijaat",
+    "channel": "ARY Digital",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1786272625375-66ba48d7.webp",
+    "premiered": "2026-08-01"
+  },
+  {
+    "id": "pkd:mitti-de-baway",
+    "title": "Mitti De Baway",
+    "channel": "Green Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/screenshot-2026-08-31-at-09.39.25-1788161985438-cd376023.webp",
+    "premiered": "2026-09-23"
+  },
+  {
+    "id": "pkd:zabt",
+    "title": "Zabt",
+    "channel": "Geo Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1780225090613-831ac68c.webp"
+  },
+  {
+    "id": "pkd:shaidai",
+    "title": "Shaidai",
+    "channel": "Geo Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1778787179570-d24cd6b2.webp"
+  },
+  {
+    "id": "pkd:bas-tera-saath-ho",
+    "title": "Bas Tera Saath Ho",
+    "channel": "ARY Digital",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1778102708821-9e1a218e.webp"
+  },
+  {
+    "id": "pkd:intekhab",
+    "title": "Intekhab",
+    "channel": "Green Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1780422123428-f468c126.webp"
+  },
+  {
+    "id": "pkd:tapish",
+    "title": "Tapish",
+    "channel": "Geo Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1780494287543-14c3f6ea.webp"
+  },
+  {
+    "id": "pkd:aap-ki-izzat",
+    "title": "Aap Ki Izzat",
+    "channel": "HUM TV",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1787398664502-60ec2cfe.webp",
+    "premiered": "2026-07-17"
+  },
+  {
+    "id": "pkd:nashtar",
+    "title": "Nashtar",
+    "channel": "Geo Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1787055538845-7d8bd4fb.webp",
+    "premiered": "2026-08-21"
+  },
+  {
+    "id": "pkd:hadd",
+    "title": "Hadd",
+    "channel": "HUM TV",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1778786910955-ebb2e504.webp"
+  },
+  {
+    "id": "pkd:gulbahar",
+    "title": "Gulbahar",
+    "channel": "HUM TV",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/screenshot-2026-09-16-at-11.05.39-1789549570601-989fd0fe.webp",
+    "premiered": "2026-09-16"
+  },
+  {
+    "id": "pkd:raja-london-ka",
+    "title": "Raja London Ka",
+    "channel": "Express Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1782406432190-7c2cd929.webp",
+    "premiered": "2026-06-01"
+  },
+  {
+    "id": "pkd:rehmat",
+    "title": "Rehmat",
+    "channel": "ARY Digital",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1778796446349-53215e5c.webp"
+  },
+  {
+    "id": "pkd:leader",
+    "title": "Leader",
+    "channel": "HUM TV",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1777977819127-ef52d251.webp"
+  },
+  {
+    "id": "pkd:main-tera",
+    "title": "Main Tera",
+    "channel": "ARY Digital",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1784497570446-c5d0982b.webp"
+  },
+  {
+    "id": "pkd:kaisa-yeh-ishq",
+    "title": "Kaisa Yeh Ishq",
+    "channel": "Geo Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1785486444622-385a5be3.webp"
+  },
+  {
+    "id": "pkd:laaj",
+    "title": "Laaj",
+    "channel": "Green Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1780224024691-cf84f32a.webp"
+  },
+  {
+    "id": "pkd:mahnoor",
+    "title": "Mahnoor",
+    "channel": "ARY Digital",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1777820961340-b4eb676c.webp"
+  },
+  {
+    "id": "pkd:khushi",
+    "title": "Khushi",
+    "channel": "HUM TV",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/screenshot-2026-09-09-at-18.41.46-1788972118120-981a6f6d.webp"
+  },
+  {
+    "id": "pkd:zehar-e-mohabbat",
+    "title": "Zehar-e-Mohabbat",
+    "channel": "HUM TV",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1787040246992-52e1188c.webp",
+    "premiered": "2026-08-22"
+  },
+  {
+    "id": "pkd:khafa",
+    "title": "Khafa",
+    "channel": "Geo Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1785942586996-9bf9d082.webp",
+    "premiered": "2026-08-05"
+  },
+  {
+    "id": "pkd:uswa-2026",
+    "title": "Uswa",
+    "channel": "Geo Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/screenshot-2026-09-23-at-10.53.29-1790153730145-27391441.webp"
+  },
+  {
+    "id": "pkd:raqaas-2026",
+    "title": "Raqaas",
+    "channel": "Green Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/screenshot-2026-09-09-at-12.05.48-1788948395383-6d2e9517.webp",
+    "premiered": "2026-09-07"
+  },
+  {
+    "id": "pkd:bombay-tailors",
+    "title": "Bombay Tailors",
+    "channel": "HUM TV",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1784033617252-54d0725f.webp"
+  },
+  {
+    "id": "pkd:milkiyat",
+    "title": "Milkiyat",
+    "channel": "Geo Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1779355597714-f3138b2a.webp",
+    "premiered": "2026-05-09"
+  },
+  {
+    "id": "pkd:dastoor",
+    "title": "Dastoor",
+    "channel": "Green Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1785753396712-92c8c270.webp"
+  },
+  {
+    "id": "pkd:mohabbat-2026",
+    "title": "Mohabbat",
+    "channel": "Geo Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/screenshot-2026-09-08-at-13.45.33-1788868099708-99b0b42d.webp",
+    "premiered": "2026-09-28"
+  },
+  {
+    "id": "pkd:toota-huwa-dil",
+    "title": "Toota Huwa Dil",
+    "channel": "ARY Digital",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1784453303981-a8dfb7e7.webp"
+  },
+  {
+    "id": "pkd:doctor-bahu",
+    "title": "Doctor Bahu",
+    "channel": "ARY Digital",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1777837852535-5ebd1a5b.webp"
+  },
+  {
+    "id": "pkd:nikammay",
+    "title": "Nikammay",
+    "channel": "Express Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1777992631728-b743a202.webp"
+  },
+  {
+    "id": "pkd:mere-pass-raho-tum",
+    "title": "Mere Pass Raho Tum",
+    "channel": "Express Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1782406610073-aeb94dde.webp"
+  },
+  {
+    "id": "pkd:maa",
+    "title": "Maa",
+    "channel": "Green Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1778787029494-1fa76ecc.webp",
+    "premiered": "2026-01-28"
+  },
+  {
+    "id": "pkd:hurmat",
+    "title": "Hurmat",
+    "channel": "HUM TV",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/screenshot-2026-09-24-at-13.42.34-1790250165195-75806744.webp",
+    "premiered": "2026-09-05"
+  },
+  {
+    "id": "pkd:sanwal-yaar-piya",
+    "title": "Sanwal Yaar Piya",
+    "channel": "Geo Entertainment",
+    "year": "2025",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1782885896560-7bbc504c.webp"
+  },
+  {
+    "id": "pkd:nizaam-2026",
+    "title": "Nizaam",
+    "channel": "Green Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/screenshot-2026-09-15-at-18.52.03-1789491142828-a8559be5.webp",
+    "premiered": "2026-09-16"
+  },
+  {
+    "id": "pkd:love-life-aur-lahore",
+    "title": "Love Life Aur Lahore",
+    "channel": "LTN Family",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1778970983830-346b21e9.webp"
+  },
+  {
+    "id": "pkd:beti-ka-ghar-konsa",
+    "title": "Beti Ka Ghar Konsa",
+    "channel": "Geo Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1783956494731-c2d6544b.webp"
+  },
+  {
+    "id": "pkd:izzat",
+    "title": "Izzat",
+    "channel": "ARY Digital",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/screenshot-2026-09-22-at-22.39.37-1790109620722-1e19e3ad.webp"
+  },
+  {
+    "id": "pkd:madaar",
+    "title": "Madaar",
+    "channel": "Green Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/programs/screenshot-2026-09-27-at-17.37.50-1790523481779-9de8846c.webp",
+    "premiered": "2026-09-23"
+  },
+  {
+    "id": "pkd:naraz-hai-zindagi",
+    "title": "Naraz Hai Zindagi",
+    "channel": "HUM TV",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1785356257016-3b35e534.webp"
+  },
+  {
+    "id": "pkd:naqaab",
+    "title": "Naqaab",
+    "channel": "ARY Digital",
+    "year": "2025",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1782815196657-97180ae6.webp"
+  },
+  {
+    "id": "pkd:tu-mila-tha",
+    "title": "Tu Mila Tha",
+    "channel": "LTN Family",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1778968155813-930c4dff.webp",
+    "premiered": "2026-04-29"
+  },
+  {
+    "id": "pkd:khwabon-mein-mili",
+    "title": "Khwabon Mein Mili",
+    "channel": "HUM TV",
+    "year": "2025",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1782068526300-e0c56773.webp",
+    "premiered": "2025-11-09"
+  },
+  {
+    "id": "pkd:jafaa",
+    "title": "Jafaa",
+    "channel": "HUM TV",
+    "year": "2024",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/jafaa-1771232259456-686f4909.jpeg"
+  },
+  {
+    "id": "pkd:bhanwar-2026",
+    "title": "Bhanwar",
+    "channel": "Express Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1782407198161-cbc8e6c3.webp",
+    "premiered": "2026-06-17"
+  },
+  {
+    "id": "pkd:rutba-2026",
+    "title": "RUTBA",
+    "channel": "ARY Digital",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/programs/screenshot-2026-10-25-at-19.03.38-1792951429958-d6450553.webp",
+    "premiered": "2026-10-06"
+  },
+  {
+    "id": "pkd:aangan",
+    "title": "Aangan",
+    "channel": "HUM TV",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/programs/screenshot-2026-09-26-at-20.24.40-1790447130943-15264813.webp",
+    "premiered": "2026-10-02"
+  },
+  {
+    "id": "pkd:dikhawa",
+    "title": "Dikhawa",
+    "channel": "Geo Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1773601699282-de86dfb6.jpg"
+  },
+  {
+    "id": "pkd:khwaab-meray",
+    "title": "Khwaab Meray",
+    "channel": "Green Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1778334611371-27926879.webp"
+  },
+  {
+    "id": "pkd:parwarish",
+    "title": "Parwarish",
+    "channel": "ARY Digital",
+    "year": "2025",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1782844176781-5cfaba98.webp"
+  },
+  {
+    "id": "pkd:bano-2026",
+    "title": "Bano",
+    "channel": "Geo Entertainment",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/programs/screenshot-2026-09-26-at-20.17.09-1790446691466-87d56db2.webp",
+    "premiered": "2026-10-13"
+  },
+  {
+    "id": "pkd:khan-tumhara",
+    "title": "Khan Tumhara",
+    "channel": "HUM TV",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1773348100121-3c881ebc.jpg"
+  },
+  {
+    "id": "pkd:mohabbat-mukhtasir-2026",
+    "title": "Mohabbat Mukhtasir",
+    "channel": "HUM TV",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/screenshot-2026-09-09-at-21.52.29-1788983560644-02a37a1a.webp",
+    "premiered": "2026-09-12"
+  },
+  {
+    "id": "pkd:kashaf-2026",
+    "title": "Kashaf",
+    "channel": "LTN Family",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1786356791071-a1cddc45.webp"
+  },
+  {
+    "id": "pkd:sunn-mere-dil",
+    "title": "Sunn Mere Dil",
+    "channel": "Geo Entertainment",
+    "year": "2024",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1785272932801-491adb92.webp"
+  },
+  {
+    "id": "pkd:tark-e-tamanna",
+    "title": "Tark-e-Tamanna",
+    "channel": "HUM TV",
+    "year": "2026",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/screenshot-2026-09-24-at-12.02.49-1790244180675-648d09dd.webp",
+    "premiered": "2026-09-28"
+  },
+  {
+    "id": "pkd:ek-jhoota-lafz-mohabbat",
+    "title": "Ek Jhoota Lafz Mohabbat",
+    "channel": "Express Entertainment",
+    "year": "2021",
+    "poster": "https://grrffdnkupjmsgfdnzfd.supabase.co/storage/v1/object/public/media/dramas/blob-1778049810717-ce44ccda.webp"
+  }
+]

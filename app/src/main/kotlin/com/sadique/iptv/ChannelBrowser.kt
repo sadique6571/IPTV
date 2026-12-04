@@ -423,13 +423,19 @@ internal fun MainActivity.channelRow(channel: Channel): View {
         background = shape(glassHi, glassHi)
     }
     tileView.addView(initial, FrameLayout.LayoutParams(-1, -1))
-    val logoAddress = tamashaLogoOverrides[channel.tamashaSlug] ?: channel.logo
-    if (logoAddress.isNotEmpty()) {
+    val logos = channel.logoCandidates(verifiedChannels, tamashaLogoOverrides)
+    if (logos.isNotEmpty()) {
         val logoView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
         tileView.addView(logoView, FrameLayout.LayoutParams(-1, -1))
-        LogoLoader.load(this, logoAddress, logoView)
+        fun loadCandidate(index: Int) {
+            val address = logos.getOrNull(index) ?: return
+            LogoLoader.load(this, address, logoView, onLoaded = { initial.visibility = View.INVISIBLE }) {
+                loadCandidate(index + 1)
+            }
+        }
+        loadCandidate(0)
     }
     row.addView(tileView, LinearLayout.LayoutParams(tileSize, tileSize))
     val texts = column()

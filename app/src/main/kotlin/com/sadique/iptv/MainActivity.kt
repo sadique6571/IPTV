@@ -390,6 +390,7 @@ class MainActivity : Activity() {
     internal var playingSeriesSeasons: List<MovieBox.Season> = emptyList()
     // Movies home feed (v2.0.27): New / Recommended / Series sections,
     // loaded once per app run in the background.
+    internal val dramaCatalog by lazy { PakistaniDramas(applicationContext) }
     internal val providerCatalog by lazy { ProviderCatalog(applicationContext) }
     internal val posterWorker = Executors.newSingleThreadExecutor()
     internal val posterMisses = HashSet<String>() // accessed only on posterWorker
@@ -1506,9 +1507,6 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (isDestroyed || isFinishing) return@runOnUiThread
                     tamashaLogoOverrides = logos
-                    verifiedChannels = verifiedChannels.map { channel ->
-                        logos[channel.tamashaSlug]?.let { channel.copy(logo = it) } ?: channel
-                    }
                     populate(preserveScroll = true)
                 }
             }

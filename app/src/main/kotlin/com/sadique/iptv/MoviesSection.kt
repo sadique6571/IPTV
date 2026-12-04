@@ -529,7 +529,7 @@ internal fun MainActivity.searchMovies() {
     // from it reaches the tabs. showMovieResults moves focus to the
     // first row when results arrive.
     movieSearchInput.requestFocus()
-    val knownTitles = previousResults + movieCatalog + movieStore.favoritesList() +
+    val knownTitles = dramaCatalog.shows + previousResults + movieCatalog + movieStore.favoritesList() +
         movieStore.continueWatching().map { entry ->
             MovieBox.Movie(
                 subjectId = entry.subjectId,
@@ -554,11 +554,16 @@ internal fun MainActivity.searchMovies() {
             val first = movieSearchResults.isEmpty()
             val keepRows = moviesListPane.isShown && movieResults.childCount > 0 &&
                 (movieResults.hasFocus() || movieResultsScroll.scrollY > 0)
-            movieSearchResults = if (keepRows) (movieSearchResults + ranked).distinctBy { it.subjectId } else ranked
+            val appendOnly = keepRows && ranked.take(movieSearchResults.size) == movieSearchResults
+            val focus = if (keepRows && !appendOnly) movieResults.findFocus()?.let { movieBrowsePosition(it) } else null
+            val scroll = movieResultsScroll.scrollY
+            movieSearchResults = ranked
             if (!moviesListPane.isShown) return@runOnUiThread
             movieSearchFilters.visibility = View.VISIBLE
             markChipByTag(movieSearchFilters, movieSearchFilter)
-            showMovieResults(moveFocus = first, keepRows = keepRows)
+            showMovieResults(moveFocus = first, keepRows = appendOnly)
+            if (focus != null) restoreMovieBrowseFocus(focus)
+            else if (keepRows && !appendOnly) movieResultsScroll.post { movieResultsScroll.scrollTo(0, scroll) }
             updateMiniPlayerLayout()
         }
     }
@@ -816,9 +821,9 @@ internal fun MainActivity.movieRow(movie: MovieBox.Movie, backgroundLoad: Boolea
     if (movie.year.isNotEmpty() || isTv && movieResultsAreSearch) {
         texts.addView(TextView(this).apply {
             text = if (isTv && movieResultsAreSearch) {
-                listOf(movie.year, if (movie.isSeries) "TV Show" else "Movie")
+                listOf(movie.channelName, movie.year, if (movie.isSeries) "TV Show" else "Movie")
                     .filter { it.isNotBlank() }.joinToString(" · ")
-            } else movie.year
+            } else listOf(movie.channelName, movie.year).filter { it.isNotBlank() }.joinToString(" · ")
             textSize = if (isTv) 15f else 13f
             setTextColor(muted2)
         })

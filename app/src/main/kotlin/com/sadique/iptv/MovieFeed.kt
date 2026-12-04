@@ -19,6 +19,10 @@ internal fun MainActivity.loadMovieFeed() {
     catalogWorker.execute {
         try {
             publish(providerCatalog.saved())
+            if (runCatching { dramaCatalog.refresh() }.getOrDefault(false)) runOnUiThread {
+                if (!isDestroyed && moviesOpen && moviesTab == MoviesTab.SHOWS && moviesSeeAll == null &&
+                    !movieResultsAreSearch && moviesListPane.isShown) renderCurrentMoviesTab()
+            }
             runCatching { providerCatalog.refresh() }.getOrNull()?.let(::publish)
         } finally {
             runOnUiThread { if (request == movieFeedRequest) movieFeedLoading = false }

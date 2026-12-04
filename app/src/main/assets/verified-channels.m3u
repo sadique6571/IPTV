@@ -27,33 +27,33 @@ https://live.msnetworks.net/express-ent/master.m3u8
 https://live.msnetworks.net/hum-sitaray/master.m3u8
 #EXTINF:-1 group-title="General" tvg-country="PK" tvg-language="urd" tvg-logo="asset:logo_ch_ptvhome" tvg-id="tamasha:ptv-home",PTV Home
 https://live.msnetworks.net/ptv-home/master.m3u8
-#EXTINF:-1 group-title="General" tvg-id="tamasha:ary-news",ARY News
+#EXTINF:-1 group-title="General" tvg-logo="asset:logo_ch_arynews" tvg-id="tamasha:ary-news",ARY News
 https://tamashaweb.com/ary-news
-#EXTINF:-1 group-title="General" tvg-id="tamasha:tamasha-women",Tamasha Women
+#EXTINF:-1 group-title="General" tvg-logo="asset:logo_ch_tamashawomen" tvg-id="tamasha:tamasha-women",Tamasha Women
 https://tamashaweb.com/tamasha-women
-#EXTINF:-1 group-title="General" tvg-id="tamasha:tamasha-life-hd",Tamasha Life HD
+#EXTINF:-1 group-title="General" tvg-logo="asset:logo_ch_tamashalifehd" tvg-id="tamasha:tamasha-life-hd",Tamasha Life HD
 https://tamashaweb.com/tamasha-life-hd
 #EXTINF:-1 group-title="General" tvg-country="PK" tvg-language="urd" tvg-logo="asset:logo_ch_paighamtv" tvg-id="tamasha:paigham-tv",Paigham TV
 https://samitaorigin.tangotv.in/PAIGAMTV/SAMITAORIGIN/index.m3u8
 #EXTINF:-1 group-title="General" tvg-country="PK" tvg-language="urd" tvg-logo="asset:logo_ch_geonews" tvg-id="tamasha:geo-news-live",Geo News
 https://live.msnetworks.net/geo-news/master.m3u8
-#EXTINF:-1 group-title="General" tvg-id="tamasha:discovery-channel-live",Discovery Channel
+#EXTINF:-1 group-title="General" tvg-logo="asset:logo_ch_discoverychannel" tvg-id="tamasha:discovery-channel-live",Discovery Channel
 https://tamashaweb.com/discovery-channel-live
-#EXTINF:-1 group-title="General" tvg-id="tamasha:minimax",Minimax
+#EXTINF:-1 group-title="General" tvg-logo="asset:logo_ch_minimax" tvg-id="tamasha:minimax",Minimax
 https://tamashaweb.com/minimax
 #EXTINF:-1 group-title="General" tvg-country="PK" tvg-language="urd" tvg-logo="asset:logo_ch_tvone" tvg-id="tamasha:tv-one-live",TV One
 https://cdn4.mjunoon.tv:8087/streamtest/129H/chunks.m3u8
 #EXTINF:-1 group-title="General" tvg-country="PK" tvg-language="urd" tvg-logo="asset:logo_ch_madanichannel" tvg-id="tamasha:madani-channel-live",Madani Channel
 https://streaming.madanichannel.tv/static/streaming-playlists/hls/b9790f10-cb0d-4e30-82bf-84a756234e58/master.m3u8
-#EXTINF:-1 group-title="General" tvg-id="tamasha:baby-tv-live",Baby TV
+#EXTINF:-1 group-title="General" tvg-logo="asset:logo_ch_babytv" tvg-id="tamasha:baby-tv-live",Baby TV
 https://tamashaweb.com/baby-tv-live
 #EXTINF:-1 group-title="General" tvg-country="PK" tvg-language="urd" tvg-logo="asset:logo_ch_discoverpakistan" tvg-id="tamasha:discover-pakistan-live",Discover Pakistan
 http://116.90.120.149:8000/play/a0s8/index.m3u8
-#EXTINF:-1 group-title="General" tvg-id="tamasha:animal-planet",Animal Planet
+#EXTINF:-1 group-title="General" tvg-logo="asset:logo_ch_animalplanet" tvg-id="tamasha:animal-planet",Animal Planet
 https://tamashaweb.com/animal-planet
-#EXTINF:-1 group-title="General" tvg-id="tamasha:a1-tv-live",A1 TV
+#EXTINF:-1 group-title="General" tvg-logo="asset:logo_ch_a1tv" tvg-id="tamasha:a1-tv-live",A1 TV
 https://tamashaweb.com/a1-tv-live
-#EXTINF:-1 group-title="General" tvg-id="tamasha:play-tv-live",Play TV
+#EXTINF:-1 group-title="General" tvg-logo="asset:logo_ch_playtv" tvg-id="tamasha:play-tv-live",Play TV
 https://tamashaweb.com/play-tv-live
 #EXTINF:-1 group-title="General" tvg-country="PK" tvg-language="urd" tvg-logo="asset:logo_ch_8xm" tvg-id="tamasha:8xm-live",8XM
 https://vodzong.mjunoon.tv:8087/streamtest/8XM-131/playlist.m3u8
