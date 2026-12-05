@@ -86,6 +86,35 @@ class PlayerNavigationTest {
     @Config(sdk = [35], qualifiers = "w390dp-h844dp-port-xxhdpi-finger")
     fun phoneEmbedControlsFollowPlayback() = checkEmbedControls()
 
+    @Test fun mittiPlayReturnsToEpisodeAndShowsSavedProgress() = with(activity) {
+        mittiDeBawayStore.savePosition(2, 30000, 60000)
+        openMovies()
+        openMittiDeBawayDetails()
+        layout()
+        layout() // The grid fits its columns to the measured details pane.
+        val tile = movieEpisodeColumn.findViewWithTag<View>("mitti-episode:2")
+        assertEquals("Episode 2, 50 percent watched", tile.contentDescription)
+        assertTrue(tile.requestFocus())
+        arrow(KeyEvent.KEYCODE_DPAD_UP)
+        assertSame(moviePlayButton, currentFocus)
+        arrow(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertSame(tile, currentFocus)
+    }
+
+    @Test fun mittiSeekIgnoresOlderTimeReportsAndCanReturnToZero() = with(activity) {
+        playingMittiEpisode = MittiDeBawayStore.Episode(1, "sample")
+        ytSeekOnReadyMs = 25000
+        seekMittiTo(0)
+        assertEquals(0L, ytSeekOnReadyMs)
+        mittiPlayerReady = true
+        seekMittiTo(0)
+        onMittiEmbedTime(25.0, 60.0, mittiSeekSequence - 1)
+        assertEquals(0L, ytPositionMs)
+        onMittiEmbedTime(0.5, 60.0, mittiSeekSequence)
+        assertEquals(500L, ytPositionMs)
+        assertEquals(60000L, ytDurationMs)
+    }
+
     @Test fun moviesAndShowsUseCompactPostersInReleaseOrder() = with(activity) {
         val old = MovieBox.Movie("old", "Older title", releaseDate = "2024-10-01")
         val new = MovieBox.Movie("new", "Recent title", releaseDate = "2026-10-01")

@@ -1,11 +1,14 @@
 package com.sadique.iptv
 
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.content.Context
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
@@ -183,7 +186,7 @@ internal fun MainActivity.openMittiDeBawayDetails() {
     movieDetailsMeta.text = "2026 · Green TV · Urdu · English CC · 1080p when available"
     movieDetailsDesc.text = currentMovieDetails?.description.orEmpty()
     movieDetailsDesc.maxLines = 3
-    movieDetailsDesc.visibility = View.VISIBLE
+    movieDetailsDesc.visibility = View.GONE
     movieDetailsMoreButton.visibility = View.GONE
     movieDetailsPoster.removeAllViews()
     movieDetailsPoster.addView(posterTile(movie.posterUrl, movie.title, subjectId = movie.subjectId,
@@ -191,7 +194,7 @@ internal fun MainActivity.openMittiDeBawayDetails() {
     movieDetailsPoster.visibility = View.VISIBLE
     movieSeasonRow.removeAllViews()
     movieSeasonLabel.text = "Season 1"
-    movieSeasonLabel.visibility = View.VISIBLE
+    movieSeasonLabel.visibility = View.GONE
     movieSeasonScroll.visibility = View.GONE
     movieEpisodeColumn.removeAllViews()
     val episodes = mittiDeBawayStore.episodes().sortedBy { it.number }
@@ -210,70 +213,118 @@ internal fun MainActivity.openMittiDeBawayDetails() {
     }
     moviePlayButton.text = "Play E1"
     moviePlayButton.isEnabled = episodes.isNotEmpty()
-    moviePlayButton.setOnClickListener { episodes.firstOrNull()?.let { playMittiEpisode(it) } }
+    moviePlayButton.setOnClickListener { episodes.firstOrNull()?.let { playMittiEpisode(it, restart = true) } }
     movieDownloadButton.visibility = View.GONE
-    movieDetailsStatus.text = "Episodes refresh automatically from Green TV. English CC is enabled when available."
+    movieDetailsStatus.text = ""
     updateMovieFavButton()
 
-    val rows = episodes.map { episode ->
-        val (savedPosition, savedDuration) = mittiDeBawayStore.position(episode.number)
-        val progress = if (savedDuration > 0L)
-            (savedPosition * 100L / savedDuration).toInt().coerceIn(0, 100) else 0
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            id = View.generateViewId()
-            tag = "mitti-episode:${episode.number}"
-            isFocusable = true
-            isClickable = true
-            minimumHeight = dp(if (isTv) 50 else 60)
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-            background = rowBackground(false)
-            if (!isTv) setOnFocusChangeListener { _, focus -> animateFocusScale(this, focus) }
-            contentDescription = "Mitti De Baway episode ${episode.number}" +
-                if (progress in 1..94) ", resume ${formatTime(savedPosition)}" else ""
-            setOnClickListener {
-                playMittiEpisode(episode, if (progress in 1..94) savedPosition else 0L)
+    val request = movieDetailsRequest
+    val previousFocus = currentFocus
+    val keepActionFocus = previousFocus != null && moviesDetailsPane.hasFocus() &&
+        previousFocus.parent === moviePlayButton.parent
+    val grid = column()
+    movieEpisodeColumn.addView(grid, LinearLayout.LayoutParams(-1, -2))
+    val tiles = episodes.map { mittiEpisodeTile(it) }
+    var columns = 0
+    fun fitGrid(width: Int) {
+        if (width <= 0 || request != movieDetailsRequest || grid.parent !== movieEpisodeColumn) return
+        val count = (width / dp(if (isTv) 90 else 83)).coerceAtLeast(1)
+        if (count == columns) return
+        val restore = grid.hasFocus() || columns == 0 && !keepActionFocus
+        columns = count
+        for (i in 0 until grid.childCount) (grid.getChildAt(i) as LinearLayout).removeAllViews()
+        grid.removeAllViews()
+        val bands = tiles.chunked(count)
+        for (band in bands) {
+            val row = LinearLayout(this).apply { weightSum = count.toFloat() }
+            band.forEach { tile ->
+                row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    setMargins(dp(2), dp(2), dp(2), dp(2))
+                })
+            }
+            grid.addView(row, LinearLayout.LayoutParams(-1, -2))
+        }
+        if (isTv) {
+            linkMovieBands(bands, moviePlayButton)
+            linkMovieDetailsActions()
+            if (restore && moviesOpen && moviesDetailsPane.isShown) {
+                val target = grid.findViewWithTag<View>("mitti-episode:$mittiFocusEpisode")
+                (target ?: tiles.firstOrNull())?.requestFocus()
             }
         }
-        row.addView(label("E${episode.number}", if (isTv) 14 else 15, textColor).apply {
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(dp(if (isTv) 48 else 54), -2))
-        val info = column()
-        val date = episode.date.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-        info.addView(label("Episode ${episode.number}$date", if (isTv) 13 else 14, textColor))
-        val state = when {
-            progress in 1..94 -> "Resume · ${formatTime(savedPosition)}"
-            progress >= 95 -> "Watched · play again"
-            else -> "Full episode · English CC · up to 1080p"
-        }
-        info.addView(label(state, 11, muted))
-        if (progress > 0) {
-            info.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = 100
-                this.progress = progress
-                progressTintList = android.content.res.ColorStateList.valueOf(cyan)
-            }, LinearLayout.LayoutParams(-1, dp(3)).apply { topMargin = dp(3) })
-        }
-        row.addView(info, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
-        row.addView(label("▶", 14, cyan).apply { gravity = Gravity.CENTER },
-            LinearLayout.LayoutParams(dp(28), -2))
-        row
     }
-    rows.forEachIndexed { index, row ->
-        row.nextFocusUpId = rows.getOrNull(index - 1)?.id
-            ?: if (movieResumeButton.isShown) movieResumeButton.id else moviePlayButton.id
-        row.nextFocusDownId = rows.getOrNull(index + 1)?.id ?: row.id
-        movieEpisodeColumn.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(5)
-        })
+    grid.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+        grid.post { fitGrid(right - left) }
     }
-    movieDetailsScroll.scrollTo(0, 0)
     showMoviesDetails()
-    if (isTv) rows.firstOrNull()?.post {
-        if (moviesOpen && moviesDetailsPane.isShown) rows.firstOrNull()?.requestFocus()
+    grid.post { fitGrid(grid.width) }
+}
+
+private fun MainActivity.mittiEpisodeTile(episode: MittiDeBawayStore.Episode): View {
+    val (position, duration) = mittiDeBawayStore.position(episode.number)
+    val percent = if (duration > 0) (position * 100 / duration).toInt().coerceIn(0, 100) else 0
+    return column().apply {
+        id = View.generateViewId()
+        tag = "mitti-episode:${episode.number}"
+        isFocusable = true
+        isClickable = true
+        gravity = Gravity.CENTER
+        minimumHeight = dp(if (isTv) 36 else 48)
+        setPadding(dp(5), dp(3), dp(5), dp(3))
+        background = rowBackground(false)
+        contentDescription = "Episode ${episode.number}, $percent percent watched"
+        addView(label("E${episode.number} · $percent%", if (isTv) 13 else 12, textColor).apply {
+            gravity = Gravity.CENTER
+            isSingleLine = true
+        })
+        addView(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = percent
+            progressTintList = android.content.res.ColorStateList.valueOf(cyan)
+        }, LinearLayout.LayoutParams(-1, dp(3)).apply { topMargin = dp(2) })
+        setOnFocusChangeListener { _, focused ->
+            if (focused) {
+                mittiFocusEpisode = episode.number
+                linkMovieDetailsActions()
+            }
+        }
+        setOnClickListener {
+            mittiFocusEpisode = episode.number
+            val (resume, length) = if (playingMittiEpisode == episode && ytDurationMs > 0)
+                ytPositionMs to ytDurationMs else mittiDeBawayStore.position(episode.number)
+            if (resume > 0 && resume < length) {
+                AlertDialog.Builder(this@mittiEpisodeTile).setTitle("Episode ${episode.number}")
+                    .setItems(arrayOf("Resume · ${formatTime(resume)}", "Shuru se", "YouTube par kholein")) { _, choice ->
+                        when (choice) {
+                            0 -> playMittiEpisode(episode, resume)
+                            1 -> playMittiEpisode(episode, restart = true)
+                            2 -> openMittiOnYouTube(episode, resume)
+                        }
+                    }.show()
+            } else playMittiEpisode(episode, restart = true)
+        }
     }
+}
+
+private fun MainActivity.openMittiOnYouTube(episode: MittiDeBawayStore.Episode, position: Long) {
+    val link = Uri.parse("https://www.youtube.com/watch?v=${episode.videoId}&t=${position / 1000}s")
+    try {
+        startActivity(Intent(Intent.ACTION_VIEW, link))
+    } catch (_: ActivityNotFoundException) {
+        toast("YouTube ya browser available nahi hai.")
+    }
+}
+
+internal fun MainActivity.offerMittiYouTubeFallback() {
+    val episode = playingMittiEpisode ?: return
+    if (isFinishing || isDestroyed || stoppedForBackground || mittiErrorShown) return
+    mittiErrorShown = true
+    AlertDialog.Builder(this).setTitle("Episode ${episode.number}")
+        .setMessage("App mein video nahi chal saki. YouTube par kholein?")
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton("YouTube") { _, _ ->
+            if (playingMittiEpisode == episode) openMittiOnYouTube(episode, ytPositionMs)
+        }.show()
 }
 
 internal fun MainActivity.refreshMittiEpisodesInBackground() {
@@ -295,7 +346,7 @@ internal fun MainActivity.refreshMittiEpisodesInBackground() {
 }
 
 /** Start one official Green TV embed in the app player, restoring the selected episode's position. */
-internal fun MainActivity.playMittiEpisode(episode: MittiDeBawayStore.Episode, positionMs: Long = 0L) {
+internal fun MainActivity.playMittiEpisode(episode: MittiDeBawayStore.Episode, positionMs: Long = 0L, restart: Boolean = false) {
     saveMovieProgress()
     movieResumeRequest++
     stopPlayback()
@@ -311,6 +362,15 @@ internal fun MainActivity.playMittiEpisode(episode: MittiDeBawayStore.Episode, p
     )
     playingMovie = movie
     playingMittiEpisode = episode
+    mittiFocusEpisode = episode.number
+    mittiErrorShown = false
+    if (restart) {
+        val duration = mittiDeBawayStore.position(episode.number).second
+        mittiDeBawayStore.savePosition(episode.number, 0L, duration)
+        if (movieStore.continueWatching().any { it.subjectId == movie.subjectId && it.episode == episode.number }) {
+            movieStore.removeContinue(movie.subjectId)
+        }
+    }
     currentPlayTitle = movie.title
     playingEpisodeSeason = 1
     playingEpisodeEpisode = episode.number
@@ -320,6 +380,8 @@ internal fun MainActivity.playMittiEpisode(episode: MittiDeBawayStore.Episode, p
     ytPositionMs = positionMs
     ytDurationMs = 0L
     ytIsPlaying = true
+    mittiPlayerReady = false
+    mittiSeekSequence = 0
     ytSeekOnReadyMs = positionMs
     seekable = true
     movieProgressTick = 0
@@ -335,6 +397,10 @@ internal fun MainActivity.playMittiEpisode(episode: MittiDeBawayStore.Episode, p
     applyControlVisibility()
     setMovieMeta(movie, 1, episode.number)
     playEmbed("yt-mitti:${episode.videoId}", loop = false)
+    val session = playbackRequest
+    mainHandler.postDelayed({
+        if (session == playbackRequest && !mittiPlayerReady) offerMittiYouTubeFallback()
+    }, 20_000L)
     updateBrowseVisibility()
     updateMiniPlayerLayout()
     startSeekUpdates()
@@ -353,7 +419,11 @@ internal fun MainActivity.movieDurationMs(): Long =
 internal fun MainActivity.seekMittiTo(positionMs: Long) {
     val duration = ytDurationMs
     ytPositionMs = positionMs.coerceIn(0L, duration.takeIf { it > 0 } ?: Long.MAX_VALUE)
-    web?.evaluateJavascript("window.iptvPlayer && window.iptvPlayer.seekTo(${ytPositionMs / 1000.0}, true)", null)
+    ytSeekOnReadyMs = ytPositionMs
+    if (!mittiPlayerReady) return
+    val sequence = ++mittiSeekSequence
+    web?.evaluateJavascript("window.mittiSeek($sequence, ${ytPositionMs / 1000.0})", null)
+    ytSeekOnReadyMs = null
 }
 
 internal fun MainActivity.setMittiCaptionState(enabled: Boolean) {
@@ -376,9 +446,8 @@ internal fun MainActivity.onMittiEmbedReady() {
     }
     web?.evaluateJavascript("window.iptvPlayer && window.iptvPlayer.setPlaybackQuality('$ytQuality')", null)
     setMittiCaptionState(subtitlesEnabled)
-    val resumeAt = ytSeekOnReadyMs ?: 0L
-    ytSeekOnReadyMs = null
-    if (resumeAt > 0) mainHandler.postDelayed({ seekMittiTo(resumeAt) }, 700)
+    mittiPlayerReady = true
+    ytSeekOnReadyMs?.let { seekMittiTo(it) }
     seekable = true
     startSeekUpdates()
     applyControlVisibility()
@@ -400,8 +469,9 @@ internal fun MainActivity.onMittiEmbedState(state: Int) {
     }
 }
 
-internal fun MainActivity.onMittiEmbedTime(positionSeconds: Double, durationSeconds: Double) {
-    if (playingMittiEpisode == null || !positionSeconds.isFinite() || !durationSeconds.isFinite()) return
+internal fun MainActivity.onMittiEmbedTime(positionSeconds: Double, durationSeconds: Double, sequence: Int) {
+    if (playingMittiEpisode == null || !mittiPlayerReady || sequence != mittiSeekSequence ||
+        !positionSeconds.isFinite() || !durationSeconds.isFinite() || durationSeconds <= 0) return
     ytPositionMs = (positionSeconds * 1000).toLong().coerceAtLeast(0L)
     ytDurationMs = (durationSeconds * 1000).toLong().coerceAtLeast(0L)
 }
@@ -410,6 +480,7 @@ internal fun MainActivity.onMittiEpisodeEnded() {
     val episode = playingMittiEpisode ?: return
     if (movieEnded) return
     movieStore.markEpisodeWatched(MittiDeBawayStore.SUBJECT_ID, 1, episode.number)
+    if (ytDurationMs > 0L) ytPositionMs = ytDurationMs
     saveMovieProgress(ended = true)
     movieStore.removeContinue(MittiDeBawayStore.SUBJECT_ID)
     movieEnded = true

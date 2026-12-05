@@ -353,6 +353,10 @@ class MainActivity : Activity() {
     internal var ytPositionMs = 0L
     internal var ytDurationMs = 0L
     internal var ytIsPlaying = false
+    internal var mittiFocusEpisode = 1
+    internal var mittiPlayerReady = false
+    internal var mittiErrorShown = false
+    internal var mittiSeekSequence = 0
     internal var ytSeekOnReadyMs: Long? = null
     internal var mittiEpisodeRefreshPending = false
     internal val mittiFeedRefreshRunnable = object : Runnable {
@@ -1459,7 +1463,7 @@ class MainActivity : Activity() {
                     if (playerMenu?.anchor === movieCCButton) playerMenu?.refresh()
                 }
                 override fun onSeekableChanged(isSeekable: Boolean, durationMs: Long) {
-                    if (isDestroyed) return
+                    if (isDestroyed || playingMittiEpisode != null) return
                     val changed = seekable != isSeekable
                     seekable = isSeekable
                     if (changed) {

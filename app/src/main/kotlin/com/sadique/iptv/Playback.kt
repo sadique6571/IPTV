@@ -613,7 +613,9 @@ internal fun MainActivity.playEmbed(videoId: String, loop: Boolean = true) {
     playingEmbedId = if (isPlainVideo || videoId.startsWith("yt-channel:") || isMitti) videoId else null
     val isYouTube = isPlainVideo || isMitti || videoId.matches(Regex("yt-channel:UC[A-Za-z0-9_-]{22}"))
     val loopParams = if (loop && isPlainVideo && !isMitti) "&amp;loop=1&amp;playlist=$youtubeId" else ""
-    val mittiParams = if (isMitti) "&amp;cc_load_policy=1&amp;cc_lang_pref=en&amp;vq=hd1080" else ""
+    val embedOrigin = "https://iptv-design-preview-2edf.roarai.app"
+    val mittiParams = if (isMitti) "&amp;cc_load_policy=1&amp;cc_lang_pref=en&amp;vq=hd1080" +
+        "&amp;origin=$embedOrigin&amp;start=${ytPositionMs / 1000}" else ""
     val embedUrl = when {
         isDirectWeb -> ""
         isMitti ->
@@ -664,7 +666,7 @@ internal fun MainActivity.playEmbed(videoId: String, loop: Boolean = true) {
                     "playsza.st", "challenges.cloudflare.com"))
         }
     }
-    if (isYouTube) player.addJavascriptInterface(YtEndedBridge(this), "AndroidBridge")
+    if (isYouTube) player.addJavascriptInterface(YtEndedBridge(this, player), "AndroidBridge")
     screen.addView(player, FrameLayout.LayoutParams(-1, -1))
     if (!isDirectWeb) {
         // Taps on an iframe embed reach YouTube/Dailymotion, which
@@ -701,22 +703,42 @@ internal fun MainActivity.playEmbed(videoId: String, loop: Boolean = true) {
     // stream that ends (broadcaster restart) re-resolves instead of
     // sitting on the related-videos end screen.
     val apiScript = if (isYouTube && isMitti) """
-        <script src="https://www.youtube.com/iframe_api"></script>
         <script>
-        window.iptvPlayer=null;
+        window.iptvPlayer = null;
+        var seekSequence = 0, seekTarget = null, seekTime = 0;
+        function mittiSeek(sequence, seconds) {
+          seekSequence = sequence;
+          seekTarget = seconds;
+          seekTime = Date.now();
+          window.iptvPlayer.seekTo(seconds, true);
+        }
+        function reportTime() {
+          var player = window.iptvPlayer;
+          var position = player.getCurrentTime(), duration = player.getDuration();
+          if (!duration) return;
+          if (seekTarget !== null) {
+            // The iframe can briefly report the old timestamp after seekTo.
+            if (Math.abs(position - seekTarget) > 3) {
+              var waitMs = player.getPlayerState() === 3 ? 20000 : 6500;
+              if (Date.now() - seekTime < waitMs) return;
+              AndroidBridge.onMittiError();
+            }
+            seekTarget = null;
+          }
+          AndroidBridge.onYouTubeTimeUpdate(position, duration, seekSequence);
+        }
         function onYouTubeIframeAPIReady() {
           window.iptvPlayer = new YT.Player('ytplayer', { events: {
-            'onReady': function() { AndroidBridge.onYouTubeReady(); },
-            'onStateChange': function(e) {
-              AndroidBridge.onYouTubeState(e.data);
-            }
+            onReady: function() {
+              AndroidBridge.onYouTubeReady();
+              setInterval(reportTime, 500);
+            },
+            onError: function() { AndroidBridge.onMittiError(); },
+            onStateChange: function(e) { AndroidBridge.onYouTubeState(e.data); }
           }});
-          setInterval(function(){
-            if(window.iptvPlayer && window.iptvPlayer.getDuration)
-              AndroidBridge.onYouTubeTimeUpdate(window.iptvPlayer.getCurrentTime(),window.iptvPlayer.getDuration());
-          },1000);
         }
         </script>
+        <script src="https://www.youtube.com/iframe_api"></script>
     """.trimIndent() else if (isYouTube) """
         <script src="https://www.youtube.com/iframe_api"></script>
         <script>
@@ -734,32 +756,43 @@ internal fun MainActivity.playEmbed(videoId: String, loop: Boolean = true) {
           referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture"></iframe>
         $apiScript</html>
     """.trimIndent()
-    player.loadDataWithBaseURL("https://iptv-design-preview-2edf.roarai.app/", playerDocument,
+    player.loadDataWithBaseURL("$embedOrigin/", playerDocument,
         "text/html", "UTF-8", null)
 }
 
 /** JS bridge for YouTube embeds: the IFrame API calls this when the
  * video ends. Only yt-live channels act on it (re-resolve); a looped
  * video ending needs no action. */
-private class YtEndedBridge(private val activity: MainActivity) {
+private class YtEndedBridge(private val activity: MainActivity, private val owner: WebView) {
+    private fun dispatch(action: MainActivity.() -> Unit) {
+        activity.runOnUiThread {
+            if (!activity.isDestroyed && activity.web === owner) activity.action()
+        }
+    }
+
     @JavascriptInterface
     fun onYouTubeEnded() {
-        activity.runOnUiThread { activity.onEmbedEnded() }
+        dispatch { onEmbedEnded() }
     }
 
     @JavascriptInterface
     fun onYouTubeReady() {
-        activity.runOnUiThread { activity.onMittiEmbedReady() }
+        dispatch { onMittiEmbedReady() }
     }
 
     @JavascriptInterface
     fun onYouTubeState(state: Int) {
-        activity.runOnUiThread { activity.onMittiEmbedState(state) }
+        dispatch { onMittiEmbedState(state) }
     }
 
     @JavascriptInterface
-    fun onYouTubeTimeUpdate(position: Double, duration: Double) {
-        activity.runOnUiThread { activity.onMittiEmbedTime(position, duration) }
+    fun onYouTubeTimeUpdate(position: Double, duration: Double, sequence: Int) {
+        dispatch { onMittiEmbedTime(position, duration, sequence) }
+    }
+
+    @JavascriptInterface
+    fun onMittiError() {
+        dispatch { offerMittiYouTubeFallback() }
     }
 }
 

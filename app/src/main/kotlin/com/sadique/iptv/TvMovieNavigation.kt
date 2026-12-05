@@ -93,16 +93,19 @@ internal fun MainActivity.linkMovieDetailsActions() {
     val seasons = (0 until movieSeasonRow.childCount).map(movieSeasonRow::getChildAt)
     val more = movieDetailsMoreButton.takeIf { it.visibility == View.VISIBLE }
     val season = movieSeasonRow.findViewWithTag<View>(selectedSeason) ?: seasons.firstOrNull()
+    val episode = if (currentMovieDetails?.movie?.subjectId == MittiDeBawayStore.SUBJECT_ID)
+        movieEpisodeColumn.findViewWithTag<View>("mitti-episode:$mittiFocusEpisode")
+            ?: firstFocusableDeep(movieEpisodeColumn) else null
     linkMovieStrip(actions)
     actions.forEach { button ->
         button.nextFocusUpId = moviesHeaderButton.id
-        button.nextFocusDownId = more?.id ?: season?.id ?: button.id
+        button.nextFocusDownId = more?.id ?: season?.id ?: episode?.id ?: button.id
     }
     val primary = actions.firstOrNull() ?: movieFavButton
     for (button in seasons) button.nextFocusUpId = more?.id ?: primary.id
     if (more != null) {
         more.nextFocusUpId = primary.id
-        more.nextFocusDownId = season?.id ?: more.id
+        more.nextFocusDownId = season?.id ?: episode?.id ?: more.id
     }
     if (moviesDetailsPane.isShown) moviesHeaderButton.nextFocusDownId = primary.id
 }
