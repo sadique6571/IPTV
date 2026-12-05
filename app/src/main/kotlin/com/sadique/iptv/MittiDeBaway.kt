@@ -109,7 +109,8 @@ internal class MittiDeBawayStore(context: Context) {
         const val POSTER = "https://i.ytimg.com/vi/P4zyZAl30To/hqdefault.jpg"
         const val CHANNEL_ID = "UCF2ltLX1dnPa6-L1paPaMzw"
         const val REFRESH_INTERVAL_MS = 60 * 60 * 1000L
-        private const val RETRY_INTERVAL_MS = 15 * 60 * 1000L
+        const val POLL_INTERVAL_MS = 15 * 60 * 1000L
+        private const val RETRY_INTERVAL_MS = POLL_INTERVAL_MS
         private val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
         private val EPISODE_TITLE = Regex("(?i)mitti\\s+de\\s+baway\\b[\\s|:—–-]*(?:episode|ep\\.?)[\\s#.:_-]*0*(\\d+)")
         private val PROMOTIONAL_TITLE = Regex("(?i)\\b(teaser|promo|trailer|first look|behind the scenes|ost)\\b")
@@ -277,7 +278,7 @@ internal fun MainActivity.openMittiDeBawayDetails() {
 
 internal fun MainActivity.refreshMittiEpisodesInBackground() {
     mainHandler.removeCallbacks(mittiFeedRefreshRunnable)
-    mainHandler.postDelayed(mittiFeedRefreshRunnable, MittiDeBawayStore.REFRESH_INTERVAL_MS)
+    mainHandler.postDelayed(mittiFeedRefreshRunnable, MittiDeBawayStore.POLL_INTERVAL_MS)
     if (mittiEpisodeRefreshPending) return
     mittiEpisodeRefreshPending = true
     Thread({
