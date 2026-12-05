@@ -211,9 +211,12 @@ internal fun MainActivity.openMittiDeBawayDetails() {
         movieResumeButton.isEnabled = true
         movieResumeButton.setOnClickListener { resumeMovie(saved) }
     }
-    moviePlayButton.text = "Play E1"
+    val playEpisode = episodes.firstOrNull { it.number == mittiFocusEpisode } ?: episodes.firstOrNull()
+    moviePlayButton.text = "Play E${playEpisode?.number ?: 1}"
     moviePlayButton.isEnabled = episodes.isNotEmpty()
-    moviePlayButton.setOnClickListener { episodes.firstOrNull()?.let { playMittiEpisode(it, restart = true) } }
+    moviePlayButton.setOnClickListener {
+        mittiDeBawayStore.episode(mittiFocusEpisode)?.let { playMittiEpisode(it, restart = true) }
+    }
     movieDownloadButton.visibility = View.GONE
     movieDetailsStatus.text = ""
     updateMovieFavButton()
@@ -285,11 +288,13 @@ private fun MainActivity.mittiEpisodeTile(episode: MittiDeBawayStore.Episode): V
         setOnFocusChangeListener { _, focused ->
             if (focused) {
                 mittiFocusEpisode = episode.number
+                moviePlayButton.text = "Play E${episode.number}"
                 linkMovieDetailsActions()
             }
         }
         setOnClickListener {
             mittiFocusEpisode = episode.number
+            moviePlayButton.text = "Play E${episode.number}"
             val (resume, length) = if (playingMittiEpisode == episode && ytDurationMs > 0)
                 ytPositionMs to ytDurationMs else mittiDeBawayStore.position(episode.number)
             if (resume > 0 && resume < length) {
