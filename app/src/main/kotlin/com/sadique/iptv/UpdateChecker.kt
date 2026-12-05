@@ -53,8 +53,11 @@ internal object UpdateChecker {
     fun isCheckDue(context: Context): Boolean {
         val last = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getLong(KEY_LAST_CHECK, 0L)
-        return System.currentTimeMillis() - last >= CHECK_INTERVAL_MS
+        return checkDue(last, System.currentTimeMillis())
     }
+
+    internal fun checkDue(last: Long, now: Long): Boolean =
+        last <= 0L || now < last || now - last >= CHECK_INTERVAL_MS
 
     /** Records a completed check (call after a successful fetch only). */
     fun markChecked(context: Context) {

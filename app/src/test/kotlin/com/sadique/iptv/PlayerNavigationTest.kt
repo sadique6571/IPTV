@@ -64,6 +64,28 @@ class PlayerNavigationTest {
 
     @After fun close() { controller.pause().stop().destroy() }
 
+    private fun checkEmbedControls() = with(activity) {
+        playingMovie = MovieBox.Movie("test-series", "Test series")
+        playingMittiEpisode = MittiDeBawayStore.Episode(1, "sample")
+        applyFullScreen(true)
+        onMittiEmbedState(1)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(CONTROLS_HIDE_DELAY_MS + 1))
+        assertEquals(View.GONE, overlayBar.visibility)
+        onMittiEmbedState(2)
+        assertEquals(View.VISIBLE, overlayBar.visibility)
+        onMittiEmbedState(1)
+        fullScreen = false
+        showPlayerControls()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(CONTROLS_HIDE_DELAY_MS + 1))
+        assertEquals(View.VISIBLE, overlayBar.visibility)
+    }
+
+    @Test fun tvEmbedControlsFollowPlayback() = checkEmbedControls()
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w390dp-h844dp-port-xxhdpi-finger")
+    fun phoneEmbedControlsFollowPlayback() = checkEmbedControls()
+
     @Test fun moviesAndShowsUseCompactPostersInReleaseOrder() = with(activity) {
         val old = MovieBox.Movie("old", "Older title", releaseDate = "2024-10-01")
         val new = MovieBox.Movie("new", "Recent title", releaseDate = "2026-10-01")

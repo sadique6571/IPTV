@@ -390,7 +390,12 @@ internal fun MainActivity.onMittiEmbedState(state: Int) {
     playPauseButton.setImageResource(if (ytIsPlaying) R.drawable.ic_pause else R.drawable.ic_play)
     if (state == 0) onMittiEpisodeEnded()
     else {
-        if (ytIsPlaying) status.text = ""
+        if (ytIsPlaying) {
+            status.text = ""
+            scheduleHideControls()
+        } else if (state == 2) {
+            showPlayerControls()
+        }
         applyControlVisibility()
     }
 }
