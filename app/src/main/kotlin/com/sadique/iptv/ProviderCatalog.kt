@@ -129,6 +129,12 @@ internal class ProviderCatalog(private val context: Context) {
         private val datePattern = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
         private val validPath = Regex("/pk/(movie|tv-show)/[a-zA-Z0-9_%.-]+")
         private val blockedGenres = setOf("adult", "erotic", "xxx")
+        // The catalogue and MovieBox use different identifiers for the same edition.
+        fun knownMovieBoxId(id: String): String? = when (id) {
+            "jw:/pk/movie/drishyam-the-conclusion" -> "6830503706115863056"
+            else -> null
+        }
+
         fun watchPage(id: String): String? = id.removePrefix("jw:").takeIf { id.startsWith("jw:") && validPath.matches(it) }
             ?.let { "https://www.justwatch.com$it" }
     }

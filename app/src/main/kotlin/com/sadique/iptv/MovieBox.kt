@@ -200,7 +200,12 @@ internal class MovieBox(context: Context) {
 
     // ---- Public API (all blocking) ----
 
-    fun search(query: String, knownTitles: List<Movie>, onFirstPage: ((List<Movie>) -> Unit)? = null): List<Movie> {
+    fun search(
+        query: String,
+        knownTitles: List<Movie>,
+        catalogLookup: Boolean = false,
+        onFirstPage: ((List<Movie>) -> Unit)? = null,
+    ): List<Movie> {
         val term = movieSearchTerm(query)
         val matcher = MovieTitleSearch(term)
         val knownMatches = knownTitles.filter { matcher.browseRelevance(it) > 0 }
@@ -212,7 +217,7 @@ internal class MovieBox(context: Context) {
         // is no known match, the first error is thrown, as before.
         val (pages, pageError) = fetchAllParallel((1..3).map { page ->
             {
-                val results = searchPage(term, page)
+                val results = searchPage(term, page, catalogLookup = catalogLookup)
                 if (page == 1 && onFirstPage != null) onFirstPage(matcher.rank(results + knownMatches))
                 results
             }
@@ -228,7 +233,7 @@ internal class MovieBox(context: Context) {
             // them together, but only keep results up to the first one
             // that yields a close match, as the old sequential loop did.
             val (supplements, _) = fetchAllParallel(matcher.relatedTerms().map { related ->
-                { searchSupplement(related) }
+                { searchSupplement(related, catalogLookup) }
             })
             for (supplement in supplements) {
                 val related = supplement.orEmpty().filter { matcher.relevance(it.title) > 0 }
@@ -241,13 +246,13 @@ internal class MovieBox(context: Context) {
         val hindiTerm = movieSearchTerm(closest?.title ?: term)
         if (hindiTerm.isNotBlank() && !hindiTerm.equals("hindi", ignoreCase = true) &&
             (all + knownMatches).none { it.isHindi && matcher.relevance(it.title) >= CLOSE_TITLE_MATCH }) {
-            all += searchSupplement("$hindiTerm Hindi").filter { matcher.relevance(it.title) > 0 }
+            all += searchSupplement("$hindiTerm Hindi", catalogLookup).filter { matcher.relevance(it.title) > 0 }
         }
         return matcher.rank(all + knownMatches)
     }
 
-    private fun searchSupplement(query: String): List<Movie> = try {
-        searchPage(query, 1)
+    private fun searchSupplement(query: String, catalogLookup: Boolean): List<Movie> = try {
+        searchPage(query, 1, catalogLookup = catalogLookup)
     } catch (_: IOException) {
         emptyList()
     }
@@ -258,7 +263,7 @@ internal class MovieBox(context: Context) {
         emptyList()
     }
 
-    private fun searchPage(query: String, page: Int, pakistaniOnly: Boolean = false): List<Movie> {
+    private fun searchPage(query: String, page: Int, pakistaniOnly: Boolean = false, catalogLookup: Boolean = false): List<Movie> {
         val body = JSONObject().apply {
             put("keyword", query)
             put("page", page)
@@ -266,26 +271,29 @@ internal class MovieBox(context: Context) {
             put("subjectType", if (pakistaniOnly) 2 else 0)
         }.toString()
         val data = request("POST", "$BASE/subject-api/search/v2", body)
-        val results = data.optJSONArray("results")
-        val groups = buildList<JSONArray> {
-            if (results != null) for (i in 0 until results.length()) {
-                results.optJSONObject(i)?.optJSONArray("subjects")?.let { add(it) }
-            }
-            if (isEmpty()) listOf("subjects", "items", "list", "results")
-                .firstNotNullOfOrNull { data.optJSONArray(it) }?.let { add(it) }
-        }
+        return parseSearchPage(data, pakistaniOnly, catalogLookup)
+    }
+
+    internal fun parseSearchPage(data: JSONObject, pakistaniOnly: Boolean, catalogLookup: Boolean): List<Movie> {
         val movies = mutableListOf<Movie>()
-        for (subjects in groups) {
-            for (j in 0 until subjects.length()) {
-                val item = subjects.optJSONObject(j) ?: continue
-                val raw = item.optJSONObject("subject") ?: item
-                val movie = parseSearchMovie(raw) ?: continue
-                if (!pakistaniOnly || PakistaniDramas.accepts(movie,
-                        stringList(raw, "countryName", "country", "countries"),
-                        stringList(raw, "audioLanguage", "language", "lanName"))) movies += movie
+        fun addItem(item: JSONObject) {
+            val raw = item.optJSONObject("subject") ?: item
+            val availability = if (raw.isNull("hasResource")) item.opt("hasResource") else raw.opt("hasResource")
+            val movie = parseSearchMovie(raw, availability, catalogLookup) ?: return
+            if (!pakistaniOnly || PakistaniDramas.accepts(movie,
+                    stringList(raw, "countryName", "country", "countries"),
+                    stringList(raw, "audioLanguage", "language", "lanName"))) movies += movie
+        }
+        for (key in listOf("results", "subjects", "items", "list")) {
+            val rows = data.optJSONArray(key) ?: continue
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                val group = row.optJSONArray("subjects")
+                if (group == null) addItem(row)
+                else for (j in 0 until group.length()) group.optJSONObject(j)?.let(::addItem)
             }
         }
-        return movies
+        return movies.distinctBy { it.subjectId }
     }
 
     fun details(subjectId: String): Details {
@@ -588,7 +596,10 @@ internal class MovieBox(context: Context) {
             .firstNotNullOfOrNull { image(subject.opt(it)) }.orEmpty()
     }
 
-    internal fun parseSearchMovie(s: JSONObject?): Movie? {
+    internal fun parseSearchMovie(s: JSONObject?): Movie? =
+        parseSearchMovie(s, s?.opt("hasResource"), false)
+
+    private fun parseSearchMovie(s: JSONObject?, availability: Any?, catalogLookup: Boolean): Movie? {
         if (s == null) return null
         val id = idString(s, "subjectId", "id").orEmpty()
         if (id.isEmpty()) return null
@@ -596,15 +607,20 @@ internal class MovieBox(context: Context) {
         // anything else (shorts, games) is not a title this app plays.
         val stype = s.optLong("subjectType", s.optLong("stype", 1))
         if (stype != 1L && stype != 2L) return null
-        if (!s.optBoolean("hasResource", false)) return null
+        // A catalogue detail lookup can confirm a missing flag when the user opens the title.
+        // Browsing still requires an affirmative flag. Explicitly unavailable titles stay out.
+        val eligible = when (availability) {
+            null, JSONObject.NULL -> catalogLookup
+            else -> availability.toString().equals("true", ignoreCase = true) || availability.toString() == "1"
+        }
+        if (!eligible) return null
         val title = s.optString("title", s.optString("name", "")).orEmpty()
         if (title.isEmpty()) return null
         if (isCamTitle(title) || isAdultTitle(title)) return null
         val genres = stringList(s, "genre", "genres")
         if (genres.any { isAdultGenre(it) }) return null
-        val year = extractYear(
-            s.optString("releaseDate", s.optString("year", s.optString("releaseInfo", ""))),
-        )
+        val year = listOf("releaseDate", "year", "releaseInfo")
+            .firstNotNullOfOrNull { key -> extractYear(s.optString(key)).takeIf { it.isNotEmpty() } }.orEmpty()
         val poster = posterUrl(s)
         return Movie(
             subjectId = id,

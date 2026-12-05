@@ -295,26 +295,35 @@ internal fun MainActivity.openMovieDetails(movie: MovieBox.Movie, enterEpisodes:
             val page = catalogPage(movie.subjectId)
             fun resolveCatalogMatch(): MovieBox.Movie {
                 val matcher = MovieTitleSearch(movie.title)
-                val candidates = movieBox.search(movie.title, emptyList()).filter {
+                val candidates = movieBox.search(movie.title, emptyList(), catalogLookup = true).filter {
                     it.isSeries == movie.isSeries && matcher.relevance(it.title) == 5
                 }
+                if (movie.year.isBlank()) return candidates.singleOrNull() ?: throw CatalogTitleMissing()
                 return candidates.firstOrNull { it.year == movie.year }
-                    ?: candidates.singleOrNull { it.year.isBlank() || movie.year.isBlank() }
+                    ?: candidates.singleOrNull()?.takeIf { it.year.isBlank() }
                     ?: throw CatalogTitleMissing()
             }
-            val cached = if (page != null) movieBox.cachedSubjectId(movie.title, movie.year, movie.isSeries) else null
             val metadata = if (page == null) movieBox.details(movie.subjectId) else {
-                val cachedDetails = cached?.let { id ->
+                val knownId = ProviderCatalog.knownMovieBoxId(movie.subjectId)
+                val savedId = movieBox.cachedSubjectId(movie.title, movie.year, movie.isSeries)
+                var lookupFailure: IOException? = null
+                val cachedDetails = listOfNotNull(knownId, savedId).distinct().firstNotNullOfOrNull { id ->
                     try {
                         movieBox.details(id)
                     } catch (e: MovieBox.BlockedException) {
                         throw e
-                    } catch (_: IOException) {
-                        movieBox.evictSubjectId(movie.title, movie.year, movie.isSeries)
+                    } catch (e: IOException) {
+                        lookupFailure = e
+                        if (id == savedId) movieBox.evictSubjectId(movie.title, movie.year, movie.isSeries)
                         null
                     }
                 }
-                cachedDetails ?: resolveCatalogMatch().let { match ->
+                cachedDetails ?: run {
+                    val match = try {
+                        resolveCatalogMatch()
+                    } catch (missing: CatalogTitleMissing) {
+                        throw lookupFailure ?: missing
+                    }
                     movieBox.details(match.subjectId).also {
                         movieBox.cacheSubjectId(movie.title, movie.year, movie.isSeries, match.subjectId)
                     }
@@ -344,7 +353,7 @@ internal fun MainActivity.openMovieDetails(movie: MovieBox.Movie, enterEpisodes:
                     return@runOnUiThread
                 }
                 setMovieDetailsAction("Details load nahi ho sake. Dobara koshish karein.") {
-                    openMovieDetails(movie)
+                    openMovieDetails(movie, enterEpisodes)
                 }
             }
         }
