@@ -174,9 +174,9 @@ class MainActivity : Activity() {
     internal lateinit var seekBar: SeekBar
     internal lateinit var seekLabel: TextView
     internal lateinit var seekIndicator: TextView
-    // YouTube-style on-video controls (touch only): tapping the video shows
-    // the overlay pill + seek bar, and they auto-hide after 3 seconds. On TV
-    // the controls always stay visible (D-pad navigation needs them).
+    // On-video controls auto-hide after playback in full-screen on every
+    // device. Windowed/mini-player controls remain pinned; TV remote input
+    // can restore hidden full-screen controls for D-pad navigation.
     internal var controlsVisible = true
     internal val hideControlsRunnable = Runnable { hidePlayerControls() }
     internal val seekIndicatorHideRunnable = Runnable { seekIndicator.visibility = View.GONE }
