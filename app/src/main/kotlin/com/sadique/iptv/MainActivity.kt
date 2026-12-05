@@ -1725,9 +1725,9 @@ class MainActivity : Activity() {
      * - Phone: the player stays on top (16:9, at most 40% of the
      *   display height) with the browser filling the rest below it,
      *   but docked — square corners, flush, no floating gap.
-     * - Phone: controls auto-hide after playback starts and return
-     *   when the player is tapped. TV controls stay visible for D-pad
-     *   navigation. The status bar keeps the "Back to TV" button.
+     * - Both devices: mini-player controls stay pinned; full-screen
+     *   controls auto-hide during playback. Phone taps and TV remote
+     *   input restore them. The status bar keeps the "Back to TV" button.
      * When the mini player is off, the same function restores the
      * normal layout for the current orientation. It must run AFTER
      * updateFullscreenUi (which also sets the header), so it is called
