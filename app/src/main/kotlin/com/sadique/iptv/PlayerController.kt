@@ -90,7 +90,7 @@ internal class PlayerController(
     internal var bufferedQualityLabel: String? = null
         private set
     private var backupUrl: String? = null
-    private var movieBackup: MovieBox.MovieStream? = null
+    private var movieBackups: List<MovieBox.MovieStream> = emptyList()
     private var pendingMovieSeekMs: Long? = null
     private var backupMessage: String? = null
     private var failAfterBackupFailure = false
@@ -340,6 +340,7 @@ internal class PlayerController(
         failAfterBackupFailure: Boolean = false, fallbackAlready: Boolean = false,
         primaryDeadline: Long? = null, movieStartedAt: Long? = null,
         movieBackup: MovieBox.MovieStream? = null, startPositionMs: Long = 0L, autoplay: Boolean = true,
+        movieAlternates: List<MovieBox.MovieStream> = emptyList(),
     ) {
         retryHandler.removeCallbacksAndMessages(null)
         stopTimeShift()
@@ -355,7 +356,7 @@ internal class PlayerController(
         liveChannel = live
         wantedLiveQuality = liveQuality
         currentVideoHeight = 0
-        this.movieBackup = movieBackup
+        movieBackups = (listOfNotNull(movieBackup) + movieAlternates).filter { it.url != url }.distinctBy { it.url }
         backupUrl = backup
         this.backupMessage = backupMessage
         this.failAfterBackupFailure = failAfterBackupFailure
@@ -390,7 +391,7 @@ internal class PlayerController(
     private fun armMovieBufferTimeout() {
         retryHandler.removeCallbacks(bufferTimeout)
         val active = player ?: return
-        if (movieBackup != null && active.playWhenReady && active.playbackState == Player.STATE_BUFFERING) {
+        if (movieBackups.isNotEmpty() && active.playWhenReady && active.playbackState == Player.STATE_BUFFERING) {
             retryHandler.postDelayed(bufferTimeout, BUFFER_FAILOVER_MS)
         }
     }
@@ -643,7 +644,7 @@ internal class PlayerController(
         liveChannel = false
         currentVideoHeight = 0
         pendingMovieSeekMs = null
-        movieBackup = null
+        movieBackups = emptyList()
         backupUrl = null
         player?.removeListener(playerListener)
         player?.release()
@@ -817,13 +818,14 @@ internal class PlayerController(
     internal fun useBackup(): Boolean {
         if (isTimeShifting) return false
         if (!liveChannel) {
-            val stream = movieBackup ?: return false
+            val stream = movieBackups.firstOrNull() ?: return false
             val active = player ?: return false
             val positionMs = position()
             val autoplay = active.playWhenReady
-            // play() consumes the one alternate and installs its own HTTP headers.
+            // Consume an alternate once and preserve the remaining files for this title.
             play(stream.url, stream.headers, subtitle = currentSubtitleConfig ?: pendingCaption,
-                movieStartedAt = firstFrameStartedAt, startPositionMs = positionMs, autoplay = autoplay)
+                movieStartedAt = firstFrameStartedAt, startPositionMs = positionMs, autoplay = autoplay,
+                movieAlternates = movieBackups.drop(1))
             events.onMovieBackupSwitch(stream)
             return true
         }
@@ -926,6 +928,10 @@ internal class PlayerController(
         // once with an explicit HLS type before giving up.
         val parseFailure = error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
             error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED
+        val decoderFailure = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED
+        if (!liveChannel && decoderFailure && useBackup()) return
         if (parseFailure && !triedHlsFallback && ".m3u8" !in url.lowercase()) {
             triedHlsFallback = true
             events.onError("Trying another stream format…")

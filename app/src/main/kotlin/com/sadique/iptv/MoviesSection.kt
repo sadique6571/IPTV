@@ -545,7 +545,10 @@ internal fun MainActivity.searchMovies() {
         }
     val matcher = MovieTitleSearch(query)
     fun publish(results: List<MovieBox.Movie>, finished: Boolean) {
-        val ranked = matcher.rankForBrowse(results)
+        val pk = dramaCatalog.shows.associateBy { it.subjectId }
+        val ranked = matcher.rankForBrowse(results.map { pk[it.subjectId] ?: it }).sortedByDescending {
+            it.subjectId in pk && matcher.browseRelevance(it) > 0
+        }
         runOnUiThread {
             if (isDestroyed || !moviesOpen || !movieResultsAreSearch || request != movieSearchRequest ||
                 movieSearchInput.text.toString().trim() != query) return@runOnUiThread
@@ -574,7 +577,7 @@ internal fun MainActivity.searchMovies() {
     movieSearchTask?.cancel(true)
     movieSearchTask = movieSearchWorker.submit {
         try {
-            val results = movieBox.search(query, knownTitles.distinctBy { it.subjectId }) { first -> publish(first, finished = false) }
+            val results = movieBox.search(query, knownTitles.filter { PakistaniDramas.page(it.subjectId) == null }.distinctBy { it.subjectId }) { first -> publish(first, finished = false) }
             publish(results, finished = true)
         } catch (error: IOException) {
             runOnUiThread {

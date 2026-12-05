@@ -36,7 +36,8 @@ internal fun MovieBox.seasons(subjectId: String): List<MovieBox.Season> {
     }
     // 2. Derive seasons from the resource list's se/ep tags.
     val pairs = mutableSetOf<Pair<Int, Int>>()
-    for (page in 1..2) {
+    var lastPage: String? = null
+    for (page in 1..25) {
         try {
             val data = request(
                 "GET",
@@ -44,13 +45,16 @@ internal fun MovieBox.seasons(subjectId: String): List<MovieBox.Season> {
                 null,
             )
             val items = data.optJSONArray("list") ?: break
-            if (items.length() == 0) break
+            val fingerprint = items.toString()
+            if (items.length() == 0 || fingerprint == lastPage) break
+            lastPage = fingerprint
             for (i in 0 until items.length()) {
                 val item = items.optJSONObject(i) ?: continue
                 val se = longValue(item, "se").toInt()
                 val ep = longValue(item, "ep").toInt()
                 if (se > 0 && ep > 0) pairs += se to ep
             }
+            if (items.length() < 20) break
         } catch (_: IOException) {
             break
         }
@@ -94,7 +98,8 @@ internal fun parseSeasons(data: JSONObject): List<MovieBox.Season> {
                         title = e?.optString("title", e.optString("name", "")).orEmpty(),
                     )
                 }
-            } else {
+            }
+            if (episodes.isEmpty()) {
                 val count = longKeys(s, "episodeCount", "epCount", "totalEpisode", "count", "maxEp").coerceIn(0L, 5000L).toInt()
                 for (n in 1..count) episodes += MovieBox.EpisodeRef(number = n)
             }

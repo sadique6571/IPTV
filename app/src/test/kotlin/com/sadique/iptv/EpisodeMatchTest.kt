@@ -7,10 +7,10 @@ import org.junit.Test
 
 class EpisodeMatchTest {
     @Test fun readsEpisodeNumbersAndCountOnlySeasonRecords() {
-        val data = JSONObject("""{"seasons":[{"se":1,"episodes":[1,3]},{"se":2,"maxEp":2}]}""")
+        val data = JSONObject("""{"seasons":[{"se":1,"episodes":[1,3]},{"se":2,"episodes":[],"maxEp":26}]}""")
         val seasons = parseSeasons(data)
         org.junit.Assert.assertEquals(listOf(1, 3), seasons[0].episodes.map { it.number })
-        org.junit.Assert.assertEquals(listOf(1, 2), seasons[1].episodes.map { it.number })
+        org.junit.Assert.assertEquals((1..26).toList(), seasons[1].episodes.map { it.number })
     }
 
     @Test fun captionsStayWithTheirEpisodeAndLanguage() {
