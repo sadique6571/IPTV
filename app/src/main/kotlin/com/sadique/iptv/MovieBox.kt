@@ -266,12 +266,19 @@ internal class MovieBox(context: Context) {
             put("subjectType", if (pakistaniOnly) 2 else 0)
         }.toString()
         val data = request("POST", "$BASE/subject-api/search/v2", body)
-        val results = data.optJSONArray("results") ?: return emptyList()
+        val results = data.optJSONArray("results")
+        val groups = buildList<JSONArray> {
+            if (results != null) for (i in 0 until results.length()) {
+                results.optJSONObject(i)?.optJSONArray("subjects")?.let { add(it) }
+            }
+            if (isEmpty()) listOf("subjects", "items", "list", "results")
+                .firstNotNullOfOrNull { data.optJSONArray(it) }?.let { add(it) }
+        }
         val movies = mutableListOf<Movie>()
-        for (i in 0 until results.length()) {
-            val subjects = results.optJSONObject(i)?.optJSONArray("subjects") ?: continue
+        for (subjects in groups) {
             for (j in 0 until subjects.length()) {
-                val raw = subjects.optJSONObject(j) ?: continue
+                val item = subjects.optJSONObject(j) ?: continue
+                val raw = item.optJSONObject("subject") ?: item
                 val movie = parseSearchMovie(raw) ?: continue
                 if (!pakistaniOnly || PakistaniDramas.accepts(movie,
                         stringList(raw, "countryName", "country", "countries"),
@@ -294,7 +301,10 @@ internal class MovieBox(context: Context) {
     private fun loadDetails(subjectId: String): Details {
         val data = request("GET", "$BASE/subject-api/get?subjectId=${urlEncode(subjectId)}", null)
         val subject = data.optJSONObject("subject") ?: data
-        val stype = subject.optLong("subjectType", subject.optLong("stype", 1))
+        val listedSeasons = listOfNotNull(data.optJSONObject("resource"), subject.optJSONObject("resource"), data, subject)
+            .firstNotNullOfOrNull { parseSeasons(it).takeIf { rows -> rows.isNotEmpty() } }.orEmpty()
+        val defaultType = if (listedSeasons.isNotEmpty() || subjectId == PakistaniDramas.darENijaat.subjectId) 2L else 1L
+        val stype = subject.optLong("subjectType", subject.optLong("stype", defaultType))
         val title = subject.optString("title", "Unknown")
         val genres = stringList(subject, "genre", "genres")
         if (genres.any { isAdultGenre(it) }) {
@@ -331,7 +341,7 @@ internal class MovieBox(context: Context) {
             .substringAfterLast("/").substringBefore("?").trim()
         return Details(
             movie = Movie(
-                subjectId = idString(subject, "subjectId", "id").orEmpty(),
+                subjectId = idString(subject, "subjectId", "id") ?: subjectId,
                 title = title,
                 year = extractYear(subject.optString("releaseDate", subject.optString("year", ""))),
                 posterUrl = poster.orEmpty(),
@@ -349,8 +359,7 @@ internal class MovieBox(context: Context) {
             subtitles = subtitles,
             detectors = detectors,
             detailPath = detailPath,
-            listedSeasons = listOfNotNull(data.optJSONObject("resource"), subject.optJSONObject("resource"), data, subject)
-                .firstNotNullOfOrNull { parseSeasons(it).takeIf { rows -> rows.isNotEmpty() } }.orEmpty(),
+            listedSeasons = listedSeasons,
         )
     }
 
