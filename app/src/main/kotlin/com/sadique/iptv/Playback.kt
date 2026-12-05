@@ -247,7 +247,7 @@ internal fun MainActivity.firstOverlayControlId(): Int {
 
 
 internal fun MainActivity.canAutoHidePlayerControls(): Boolean =
-    !isTv && fullScreen && (playingMovie != null || selected != null)
+    fullScreen && (playingMovie != null || selected != null)
 
 internal fun MainActivity.applyControlVisibility() {
     val oldFocus = overlayBar.findFocus()
