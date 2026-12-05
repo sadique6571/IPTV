@@ -2215,7 +2215,7 @@ class MainActivity : Activity() {
             if (event.action == KeyEvent.ACTION_UP) wakeKey = KeyEvent.KEYCODE_UNKNOWN
             return true
         }
-        if ((playingMovie != null && !movieEnded || selected?.web == false) && fullScreen && !moviesOpen &&
+        if ((playingMovie != null && !movieEnded || selected != null) && fullScreen && !moviesOpen &&
             event.action == KeyEvent.ACTION_DOWN &&
             (code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER ||
                 code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER)
@@ -2223,7 +2223,7 @@ class MainActivity : Activity() {
             if (!controlsVisible) {
                 if (event.repeatCount == 0) {
                     showPlayerControls()
-                    playPauseButton.requestFocus()
+                    rootView.findViewById<View>(firstOverlayControlId())?.requestFocus()
                     wakeKey = code
                 }
                 return true
