@@ -247,7 +247,7 @@ internal fun MainActivity.firstOverlayControlId(): Int {
 
 
 internal fun MainActivity.canAutoHidePlayerControls(): Boolean =
-    fullScreen && selected?.web != true
+    !isTv && (playingMovie != null || selected != null)
 
 internal fun MainActivity.applyControlVisibility() {
     val oldFocus = overlayBar.findFocus()
@@ -384,7 +384,13 @@ internal fun MainActivity.showPlayerControls() {
 }
 
 internal fun MainActivity.hidePlayerControls() {
-    if (playerMenu != null || touchingPlayerControl || !canAutoHidePlayerControls() || scrubbing || playerController?.isPlaying() != true) return
+    val playbackActive = when {
+        playingMittiEpisode != null -> ytIsPlaying
+        playingMovie != null -> playerController?.isPlaying() == true
+        selected?.web == true -> web != null
+        else -> playerController?.isPlaying() == true
+    }
+    if (playerMenu != null || touchingPlayerControl || !canAutoHidePlayerControls() || scrubbing || !playbackActive) return
     controlsVisible = false
     applyControlVisibility()
 }
@@ -657,6 +663,11 @@ internal fun MainActivity.playEmbed(videoId: String, loop: Boolean = true) {
                 (host !in setOf("www.youtube.com", "www.youtube-nocookie.com", "www.dailymotion.com",
                     "playsza.st", "challenges.cloudflare.com"))
         }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            super.onPageFinished(view, url)
+            if (!isTv) scheduleHideControls()
+        }
     }
     if (isYouTube) player.addJavascriptInterface(YtEndedBridge(this), "AndroidBridge")
     screen.addView(player, FrameLayout.LayoutParams(-1, -1))
@@ -678,6 +689,12 @@ internal fun MainActivity.playEmbed(videoId: String, loop: Boolean = true) {
     }
     bringPlayerOverlaysToFront()
     if (isDirectWeb) {
+        // Keep the app's custom controls reachable while the direct
+        // player handles its own video gestures underneath.
+        player.setOnTouchListener { _, event ->
+            if (!isTv && event.actionMasked == android.view.MotionEvent.ACTION_DOWN) showPlayerControls()
+            false
+        }
         // Generic web-player embed (playsza.st): load the player page
         // directly. Inside an iframe it is often blocked by the
         // host's X-Frame-Options, and its Cloudflare check needs
