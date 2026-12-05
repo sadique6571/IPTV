@@ -666,7 +666,7 @@ internal fun MainActivity.playEmbed(videoId: String, loop: Boolean = true) {
 
         override fun onPageFinished(view: WebView, url: String) {
             super.onPageFinished(view, url)
-            if (!isTv) scheduleHideControls()
+            scheduleHideControls()
         }
     }
     if (isYouTube) player.addJavascriptInterface(YtEndedBridge(this), "AndroidBridge")
