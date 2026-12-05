@@ -358,7 +358,6 @@ class MainActivity : Activity() {
     internal val mittiFeedRefreshRunnable = object : Runnable {
         override fun run() {
             if (moviesOpen && moviesTab == MoviesTab.SHOWS) refreshMittiEpisodesInBackground()
-            mainHandler.postDelayed(this, 6 * 60 * 60 * 1000L)
         }
     }
     internal var playingMovieUrl: String? = null
