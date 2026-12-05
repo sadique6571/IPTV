@@ -96,9 +96,12 @@ internal fun MainActivity.checkForUpdateManually() {
                 if (update != null) showUpdateDialog(update)
                 else toast("App up to date hai.")
             }
-        } catch (_: IOException) {
+        } catch (error: IOException) {
             runOnUiThread {
-                if (!isDestroyed) toast("Update check nahi ho saka — internet check karein.")
+                if (!isDestroyed) {
+                    val detail = (error.message ?: error.javaClass.simpleName).take(100)
+                    toast("Update check fail: $detail")
+                }
             }
         }
     }

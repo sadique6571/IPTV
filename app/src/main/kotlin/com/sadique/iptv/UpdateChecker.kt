@@ -32,6 +32,12 @@ internal object UpdateChecker {
 
     private const val LATEST_RELEASE_URL =
         "https://api.github.com/repos/sadique6571/IPTV/releases/latest"
+    // Secondary route avoids GitHub API rate limits and API-host connectivity
+    // problems. New releases publish this small manifest beside IPTV.apk.
+    private const val LATEST_MANIFEST_URL =
+        "https://github.com/sadique6571/IPTV/releases/latest/download/update.json"
+    private const val APK_DOWNLOAD_PREFIX =
+        "https://github.com/sadique6571/IPTV/releases/download/"
     // Since v2.0.22 the published asset is the R8 release build, IPTV.apk.
     // Renamed together with the workflow: the OLD installed build looks for
     // IPTV-debug.apk, so v2.0.22 must be installed manually once — after
@@ -63,16 +69,37 @@ internal object UpdateChecker {
      */
     @Throws(IOException::class)
     fun fetchLatest(context: Context): Update? {
+        try {
+            return fetchLatestFromApi(context)
+        } catch (apiError: IOException) {
+            try {
+                return fetchLatestFromManifest(context)
+            } catch (manifestError: IOException) {
+                throw IOException(
+                    "GitHub API: ${briefError(apiError)}; release fallback: ${briefError(manifestError)}",
+                    manifestError
+                )
+            }
+        }
+    }
+
+    @Throws(IOException::class)
+    private fun fetchLatestFromApi(context: Context): Update? {
         val connection = URL(LATEST_RELEASE_URL).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "GET"
             connection.setRequestProperty("Accept", "application/vnd.github+json")
             // GitHub's API rejects requests without a User-Agent (403).
             connection.setRequestProperty("User-Agent", "IPTV-App")
+            connection.setRequestProperty("Cache-Control", "no-cache")
             connection.connectTimeout = 10_000
             connection.readTimeout = 15_000
             val code = connection.responseCode
-            if (code != HttpURLConnection.HTTP_OK) throw IOException("GitHub API: HTTP $code")
+            if (code != HttpURLConnection.HTTP_OK) {
+                val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }
+                    ?.replace(Regex("\\s+"), " ")?.take(100)
+                throw IOException("HTTP $code${detail?.let { ": $it" }.orEmpty()}")
+            }
             val body = connection.inputStream.bufferedReader().use { it.readText() }
             val json = try {
                 JSONObject(body)
@@ -80,9 +107,11 @@ internal object UpdateChecker {
                 throw IOException("Bad release response: ${error.message}")
             }
             val tag = json.optString("tag_name", "")
-            val remoteCode = parseVersionCode(tag) ?: return null
+            val remoteCode = parseVersionCode(tag)
+                ?: throw IOException("Latest release tag has no build number.")
             if (remoteCode <= installedVersionCode(context)) return null
-            val assets = json.optJSONArray("assets") ?: return null
+            val assets = json.optJSONArray("assets")
+                ?: throw IOException("Latest release has no APK assets.")
             var downloadUrl: String? = null
             var digest = ""
             for (i in 0 until assets.length()) {
@@ -90,7 +119,7 @@ internal object UpdateChecker {
                 val name = asset.optString("name", "")
                 val url = asset.optString("browser_download_url", "")
                 if (url.isEmpty()) continue
-                if (!url.startsWith("https://github.com/sadique6571/IPTV/releases/download/")) continue
+                if (!url.startsWith(APK_DOWNLOAD_PREFIX)) continue
                 if (name == APK_ASSET_NAME) {
                     digest = asset.optString("digest").removePrefix("sha256:")
                     if (!digest.matches(Regex("[0-9a-fA-F]{64}"))) throw IOException("Missing APK checksum.")
@@ -98,12 +127,58 @@ internal object UpdateChecker {
                     break
                 }
             }
-            val finalUrl = downloadUrl ?: return null
+            val finalUrl = downloadUrl
+                ?: throw IOException("Latest release is missing $APK_ASSET_NAME.")
             return Update(tag, remoteCode, finalUrl, digest)
         } finally {
             connection.disconnect()
         }
     }
+
+    @Throws(IOException::class)
+    private fun fetchLatestFromManifest(context: Context): Update? {
+        val url = "$LATEST_MANIFEST_URL?cacheBust=${System.currentTimeMillis()}"
+        val connection = URL(url).openConnection() as HttpURLConnection
+        try {
+            connection.instanceFollowRedirects = true
+            connection.requestMethod = "GET"
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("User-Agent", "IPTV-App")
+            connection.setRequestProperty("Cache-Control", "no-cache")
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            val code = connection.responseCode
+            if (code != HttpURLConnection.HTTP_OK) {
+                throw IOException("Manifest HTTP $code")
+            }
+            val json = try {
+                JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            } catch (error: JSONException) {
+                throw IOException("Invalid release manifest: ${error.message}")
+            }
+            val tag = json.optString("tag", "")
+            val remoteCode = parseVersionCode(tag)
+                ?: throw IOException("Manifest tag has no build number.")
+            if (json.optLong("versionCode", -1L) != remoteCode) {
+                throw IOException("Manifest build number does not match its tag.")
+            }
+            if (remoteCode <= installedVersionCode(context)) return null
+            val downloadUrl = json.optString("downloadUrl", "")
+            if (!downloadUrl.startsWith(APK_DOWNLOAD_PREFIX) || !downloadUrl.endsWith("/$APK_ASSET_NAME")) {
+                throw IOException("Manifest APK URL is invalid.")
+            }
+            val digest = json.optString("digest", "").removePrefix("sha256:")
+            if (!digest.matches(Regex("[0-9a-fA-F]{64}"))) {
+                throw IOException("Manifest APK checksum is invalid.")
+            }
+            return Update(tag, remoteCode, downloadUrl, digest)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun briefError(error: IOException): String =
+        (error.message?.replace(Regex("\\s+"), " ") ?: error.javaClass.simpleName).take(110)
 
     /** "v2.0.12" -> 12. Returns null when the tag carries no version code. */
     internal fun parseVersionCode(tag: String): Long? {
