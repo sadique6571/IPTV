@@ -247,7 +247,7 @@ internal fun MainActivity.firstOverlayControlId(): Int {
 
 
 internal fun MainActivity.canAutoHidePlayerControls(): Boolean =
-    fullScreen && selected?.web != true
+    fullScreen
 
 internal fun MainActivity.applyControlVisibility() {
     val oldFocus = overlayBar.findFocus()
@@ -384,7 +384,13 @@ internal fun MainActivity.showPlayerControls() {
 }
 
 internal fun MainActivity.hidePlayerControls() {
-    if (playerMenu != null || touchingPlayerControl || !canAutoHidePlayerControls() || scrubbing || playerController?.isPlaying() != true) return
+    if (playerMenu != null || touchingPlayerControl || !canAutoHidePlayerControls() || scrubbing) return
+    val playing = when {
+        playingMittiEpisode != null -> ytIsPlaying
+        web != null -> true
+        else -> playerController?.isPlaying() == true
+    }
+    if (!playing) return
     controlsVisible = false
     applyControlVisibility()
 }
@@ -684,6 +690,10 @@ internal fun MainActivity.playEmbed(videoId: String, loop: Boolean = true) {
         // real top-level navigation. A Cloudflare check may appear
         // on first load; on a real phone it usually passes on its
         // own, otherwise the user taps it.
+        player.setOnTouchListener { _, event ->
+            if (fullScreen && event.actionMasked == android.view.MotionEvent.ACTION_UP) showPlayerControls()
+            false
+        }
         player.loadUrl(videoId.substringAfter(':'))
         return
     }
