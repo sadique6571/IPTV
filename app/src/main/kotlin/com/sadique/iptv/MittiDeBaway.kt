@@ -392,6 +392,8 @@ internal fun MainActivity.onMittiEmbedState(state: Int) {
     else {
         if (ytIsPlaying) status.text = ""
         applyControlVisibility()
+        if (ytIsPlaying) scheduleHideControls()
+        else mainHandler.removeCallbacks(hideControlsRunnable)
     }
 }
 
