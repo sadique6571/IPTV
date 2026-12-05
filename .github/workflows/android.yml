@@ -146,11 +146,20 @@ jobs:
           version_code=$(grep -m1 'versionCode' app/build.gradle.kts | grep -oE '[0-9]+')
           tag="v${version_name}.${version_code}"
           cp release/IPTV.apk IPTV.apk
+          apk_digest=$(sha256sum IPTV.apk | awk '{print $1}')
+          apk_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/IPTV.apk"
+          jq -n \
+            --arg tag "$tag" \
+            --argjson versionCode "$version_code" \
+            --arg downloadUrl "$apk_url" \
+            --arg digest "$apk_digest" \
+            '{tag:$tag, versionCode:$versionCode, downloadUrl:$downloadUrl, digest:$digest}' \
+            > update.json
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" IPTV.apk --clobber
+            gh release upload "$tag" IPTV.apk update.json --clobber
           else
-            gh release create "$tag" IPTV.apk \
+            gh release create "$tag" IPTV.apk update.json \
               --title "IPTV $version_name (build $version_code)" \
-              --notes "Release build (R8/minify). Install manually once — the old build looks for the IPTV-debug.apk asset, so the in-app updater cannot offer this one; afterwards it picks up later releases as before."
+              --notes "Release build (R8/minify). The in-app updater checks GitHub Releases API and falls back to the signed update.json manifest."
           fi
           echo "Published release $tag"
