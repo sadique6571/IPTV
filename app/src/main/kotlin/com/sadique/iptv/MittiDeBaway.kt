@@ -35,16 +35,23 @@ internal class MittiDeBawayStore(context: Context) {
     /** A throttled official YouTube channel RSS check; failed requests keep the bundled list. */
     @Synchronized fun refreshIfDue(): Boolean {
         val now = System.currentTimeMillis()
-        if (now - prefs.getLong("last_check", 0L) < CHECK_INTERVAL_MS) return false
-        prefs.edit().putLong("last_check", now).apply()
+        if (now - prefs.getLong("last_check", 0L) < REFRESH_INTERVAL_MS) return false
+        if (now - prefs.getLong("last_attempt", 0L) < RETRY_INTERVAL_MS) return false
+        // A failed request must retry soon instead of delaying episodes
+        // for another full refresh interval.
+        prefs.edit().putLong("last_attempt", now).apply()
         val connection = URL("https://www.youtube.com/feeds/videos.xml?channel_id=$CHANNEL_ID")
             .openConnection() as HttpURLConnection
         val additions = try {
             connection.connectTimeout = 4500
             connection.readTimeout = 6000
+            connection.useCaches = false
             connection.setRequestProperty("User-Agent", "IPTV/2.0 (Android)")
+            connection.setRequestProperty("Cache-Control", "no-cache")
             connection.inputStream.use(::readFeed)
         } finally { connection.disconnect() }
+        // last_check records a successful response, not just an attempt.
+        prefs.edit().putLong("last_check", now).apply()
         val updated = merge(list, additions)
         if (updated == list) return false
         list = updated
@@ -101,7 +108,9 @@ internal class MittiDeBawayStore(context: Context) {
         const val SUBJECT_ID = "green:mitti-de-baway"
         const val POSTER = "https://i.ytimg.com/vi/P4zyZAl30To/hqdefault.jpg"
         const val CHANNEL_ID = "UCF2ltLX1dnPa6-L1paPaMzw"
-        private const val CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
+        const val REFRESH_INTERVAL_MS = 60 * 60 * 1000L
+        const val POLL_INTERVAL_MS = 15 * 60 * 1000L
+        private const val RETRY_INTERVAL_MS = POLL_INTERVAL_MS
         private val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
         private val EPISODE_TITLE = Regex("(?i)mitti\\s+de\\s+baway\\b[\\s|:—–-]*(?:episode|ep\\.?)[\\s#.:_-]*0*(\\d+)")
         private val PROMOTIONAL_TITLE = Regex("(?i)\\b(teaser|promo|trailer|first look|behind the scenes|ost)\\b")
@@ -121,32 +130,95 @@ internal class MittiDeBawayStore(context: Context) {
     }
 }
 
-/** TV Shows begins with the requested drama and its complete episode list. */
+/** TV Shows begins with one card for the requested Pakistani drama. */
 internal fun MainActivity.renderMittiDeBawaySection() {
     val previousFocus = movieResults.findFocus()?.let { movieBrowsePosition(it) }
     movieResults.removeAllViews()
-    movieStatus.text = "Pakistani dramas · Mitti De Baway · ${mittiDeBawayStore.episodes().size} episodes"
-    val header = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(10), dp(8), dp(10), dp(8))
-        background = rowBackground(false)
-    }
-    header.addView(posterTile(MittiDeBawayStore.POSTER, "Mitti De Baway", subjectId = MittiDeBawayStore.SUBJECT_ID,
-        isSeries = true, imageSize = dp(82)), LinearLayout.LayoutParams(dp(82), dp(62)))
-    val title = column().apply {
-        addView(label("Mitti De Baway", 17, textColor).apply { setTypeface(null, android.graphics.Typeface.BOLD) })
-        addView(label("Green TV · Urdu · English CC · 1080p when available", 12, muted))
-        addView(label("Episodes update automatically when Green TV publishes a new one", 11, muted))
-    }
-    header.addView(title, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
-    movieResults.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-    movieResults.addView(sectionLabel("All Episodes"))
+    val episodes = mittiDeBawayStore.episodes()
+    movieStatus.text = "Pakistani dramas · ${episodes.size} episodes"
+    movieResults.addView(sectionLabel("Pakistani Dramas"))
+    val mitti = mittiMovie()
+    val shows = listOf(mitti) + dramaCatalog.shows.filterNot {
+        it.subjectId == "pkd:mitti-de-baway" || it.subjectId == MittiDeBawayStore.SUBJECT_ID
+    }.latestFirst()
+    addMovieGrid(shows, moviesTabRow.findViewWithTag(moviesTab))
+    linkMoviesTabFocus()
+    if (previousFocus != null) restoreMovieBrowseFocus(previousFocus)
+    refreshMittiEpisodesInBackground()
+}
 
-    val rows = mutableListOf<View>()
-    for (episode in mittiDeBawayStore.episodes().asReversed()) {
+private fun MainActivity.mittiMovie() = MovieBox.Movie(
+    subjectId = MittiDeBawayStore.SUBJECT_ID,
+    title = "Mitti De Baway",
+    year = "2026",
+    posterUrl = MittiDeBawayStore.POSTER,
+    isSeries = true,
+    channelName = "Green TV",
+)
+
+/** Opens the drama like a normal series, with its episodes in ascending order. */
+internal fun MainActivity.openMittiDeBawayDetails() {
+    movieResumeRequest++
+    movieStreamsRequest++
+    movieSeasonsRequest++
+    movieDetailsRequest++
+    moviesTab = MoviesTab.SHOWS
+    markChipByTag(moviesTabRow, moviesTab)
+    currentPlayTitle = "Mitti De Baway"
+    selectedDubId = MittiDeBawayStore.SUBJECT_ID
+    currentMovieStreams = emptyList()
+    currentSeriesSeasons = emptyList()
+    selectedSeason = 1
+    selectedEpisode = 0
+    selectedQuality = 0
+    movieDetailsRendered = true
+    initialDetailsFocusPending = false
+    val movie = mittiMovie()
+    currentMovieDetails = MovieBox.Details(
+        movie = movie,
+        description = "Green TV ka Urdu drama. Official full episodes English subtitles ke saath chalte hain.",
+        genres = listOf("Pakistani Drama"),
+    )
+    movieDetailsTitle.text = movie.title
+    movieDetailsMeta.text = "2026 · Green TV · Urdu · English CC · 1080p when available"
+    movieDetailsDesc.text = currentMovieDetails?.description.orEmpty()
+    movieDetailsDesc.maxLines = 3
+    movieDetailsDesc.visibility = View.VISIBLE
+    movieDetailsMoreButton.visibility = View.GONE
+    movieDetailsPoster.removeAllViews()
+    movieDetailsPoster.addView(posterTile(movie.posterUrl, movie.title, subjectId = movie.subjectId,
+        isSeries = true, year = movie.year))
+    movieDetailsPoster.visibility = View.VISIBLE
+    movieSeasonRow.removeAllViews()
+    movieSeasonLabel.text = "Season 1"
+    movieSeasonLabel.visibility = View.VISIBLE
+    movieSeasonScroll.visibility = View.GONE
+    movieEpisodeColumn.removeAllViews()
+    val episodes = mittiDeBawayStore.episodes().sortedBy { it.number }
+    movieEpisodeLabel.text = "Episodes · ${episodes.size}"
+    movieEpisodeLabel.visibility = View.VISIBLE
+    movieEpisodeColumn.visibility = View.VISIBLE
+
+    val saved = movieStore.continueWatching().firstOrNull {
+        it.subjectId == MittiDeBawayStore.SUBJECT_ID
+    }
+    movieResumeButton.visibility = if (saved == null) View.GONE else View.VISIBLE
+    if (saved != null) {
+        movieResumeButton.text = saved.actionLabel
+        movieResumeButton.isEnabled = true
+        movieResumeButton.setOnClickListener { resumeMovie(saved) }
+    }
+    moviePlayButton.text = "Play E1"
+    moviePlayButton.isEnabled = episodes.isNotEmpty()
+    moviePlayButton.setOnClickListener { episodes.firstOrNull()?.let { playMittiEpisode(it) } }
+    movieDownloadButton.visibility = View.GONE
+    movieDetailsStatus.text = "Episodes refresh automatically from Green TV. English CC is enabled when available."
+    updateMovieFavButton()
+
+    val rows = episodes.map { episode ->
         val (savedPosition, savedDuration) = mittiDeBawayStore.position(episode.number)
-        val progress = if (savedDuration > 0) (savedPosition * 100 / savedDuration).toInt().coerceIn(0, 100) else 0
+        val progress = if (savedDuration > 0L)
+            (savedPosition * 100L / savedDuration).toInt().coerceIn(0, 100) else 0
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -154,70 +226,59 @@ internal fun MainActivity.renderMittiDeBawaySection() {
             tag = "mitti-episode:${episode.number}"
             isFocusable = true
             isClickable = true
-            minimumHeight = dp(56)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            minimumHeight = dp(if (isTv) 50 else 60)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
             background = rowBackground(false)
-            setOnFocusChangeListener { _, focus -> if (!isTv) animateFocusScale(this, focus) }
-            setOnClickListener {
-                val (latestPosition, latestDuration) = mittiDeBawayStore.position(episode.number)
-                val latestProgress = if (latestDuration > 0)
-                    (latestPosition * 100 / latestDuration).toInt().coerceIn(0, 100) else 0
-                val resumeAt = if (latestProgress in 1..94) latestPosition else 0L
-                playMittiEpisode(episode, resumeAt)
-            }
+            if (!isTv) setOnFocusChangeListener { _, focus -> animateFocusScale(this, focus) }
             contentDescription = "Mitti De Baway episode ${episode.number}" +
                 if (progress in 1..94) ", resume ${formatTime(savedPosition)}" else ""
+            setOnClickListener {
+                playMittiEpisode(episode, if (progress in 1..94) savedPosition else 0L)
+            }
         }
-        row.addView(label("E${episode.number}", 15, textColor).apply {
+        row.addView(label("E${episode.number}", if (isTv) 14 else 15, textColor).apply {
             setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(dp(54), -2))
-        val details = column()
-        val action = when {
-            progress in 1..94 -> "Resume from ${formatTime(savedPosition)}"
+        }, LinearLayout.LayoutParams(dp(if (isTv) 48 else 54), -2))
+        val info = column()
+        val date = episode.date.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+        info.addView(label("Episode ${episode.number}$date", if (isTv) 13 else 14, textColor))
+        val state = when {
+            progress in 1..94 -> "Resume · ${formatTime(savedPosition)}"
             progress >= 95 -> "Watched · play again"
             else -> "Full episode · English CC · up to 1080p"
         }
-        details.addView(label("Episode ${episode.number}  ·  ${episode.date.ifBlank { "Green TV" }}", 14, textColor))
-        details.addView(label(action, 11, muted))
-        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            this.progress = progress
-            progressTintList = android.content.res.ColorStateList.valueOf(cyan)
-            visibility = if (progress > 0) View.VISIBLE else View.GONE
+        info.addView(label(state, 11, muted))
+        if (progress > 0) {
+            info.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                this.progress = progress
+                progressTintList = android.content.res.ColorStateList.valueOf(cyan)
+            }, LinearLayout.LayoutParams(-1, dp(3)).apply { topMargin = dp(3) })
         }
-        details.addView(bar, LinearLayout.LayoutParams(-1, dp(3)).apply { topMargin = dp(3) })
-        row.addView(details, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
-        row.addView(label("▶", 16, cyan).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(34), -2))
-        rows += row
-        movieResults.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
+        row.addView(info, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        row.addView(label("▶", 14, cyan).apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(dp(28), -2))
+        row
+    }
+    rows.forEachIndexed { index, row ->
+        row.nextFocusUpId = rows.getOrNull(index - 1)?.id
+            ?: if (movieResumeButton.isShown) movieResumeButton.id else moviePlayButton.id
+        row.nextFocusDownId = rows.getOrNull(index + 1)?.id ?: row.id
+        movieEpisodeColumn.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
             bottomMargin = dp(5)
         })
     }
-    if (isTv) {
-        rows.forEachIndexed { index, row ->
-            row.nextFocusUpId = rows.getOrNull(index - 1)?.id ?: firstMoviesTabChipId()
-            row.nextFocusDownId = rows.getOrNull(index + 1)?.id ?: rows.lastOrNull()?.id ?: row.id
-        }
-        linkMoviesTabFocus()
+    movieDetailsScroll.scrollTo(0, 0)
+    showMoviesDetails()
+    if (isTv) rows.firstOrNull()?.post {
+        if (moviesOpen && moviesDetailsPane.isShown) rows.firstOrNull()?.requestFocus()
     }
-    val otherShows = dramaCatalog.shows.filterNot { it.subjectId == "pkd:mitti-de-baway" }
-    if (otherShows.isNotEmpty()) {
-        movieResults.addView(sectionLabel("More Pakistani Dramas"), LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = dp(12)
-        })
-        val grid = addMovieGrid(otherShows.latestFirst(), rows.lastOrNull() ?: moviesTabRow.findViewWithTag(moviesTab))
-        if (isTv && rows.isNotEmpty() && grid.childCount > 0) {
-            rows.last().nextFocusDownId = grid.getChildAt(0).id
-        }
-    }
-    if (previousFocus != null) restoreMovieBrowseFocus(previousFocus)
-    refreshMittiEpisodesInBackground()
 }
 
 internal fun MainActivity.refreshMittiEpisodesInBackground() {
     mainHandler.removeCallbacks(mittiFeedRefreshRunnable)
-    mainHandler.postDelayed(mittiFeedRefreshRunnable, 6 * 60 * 60 * 1000L)
+    mainHandler.postDelayed(mittiFeedRefreshRunnable, MittiDeBawayStore.POLL_INTERVAL_MS)
     if (mittiEpisodeRefreshPending) return
     mittiEpisodeRefreshPending = true
     Thread({
@@ -225,7 +286,9 @@ internal fun MainActivity.refreshMittiEpisodesInBackground() {
         runOnUiThread {
             mittiEpisodeRefreshPending = false
             if (changed && moviesOpen && moviesTab == MoviesTab.SHOWS && playingMittiEpisode == null) {
-                renderMittiDeBawaySection()
+                if (moviesDetailsPane.isShown && currentMovieDetails?.movie?.subjectId == MittiDeBawayStore.SUBJECT_ID) {
+                    openMittiDeBawayDetails()
+                } else renderMittiDeBawaySection()
             }
         }
     }, "mitti-episode-feed").apply { isDaemon = true; start() }

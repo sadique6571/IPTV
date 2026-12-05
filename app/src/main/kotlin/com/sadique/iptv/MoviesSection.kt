@@ -386,6 +386,10 @@ internal fun MainActivity.openMoviesToDetails(playingSubject: String? = playingM
     // status bar and the mini-player controls stay reachable.
     channelLibrary.visibility = View.GONE
     val details = currentMovieDetails
+    if (details?.movie?.subjectId == MittiDeBawayStore.SUBJECT_ID) {
+        openMittiDeBawayDetails()
+        return
+    }
     if (details != null) {
         refreshMovieResume(details)
         if (isTv && playingEpisodeSeason > 0 && playingEpisodeEpisode > 0 &&

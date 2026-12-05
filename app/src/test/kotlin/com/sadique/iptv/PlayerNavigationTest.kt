@@ -80,10 +80,10 @@ class PlayerNavigationTest {
         assertNull(movieResults.findViewWithTag<View>("poster:series"))
         selectMoviesTab(MoviesTab.SHOWS)
         layout()
-        assertNull(movieResults.findViewWithTag<View>("poster:series"))
+        assertNotNull(movieResults.findViewWithTag<View>("poster:green:mitti-de-baway"))
         assertNotNull(movieResults.findViewWithTag<View>("poster:pkd:dar-e-nijaat"))
         assertTrue(dramaCatalog.shows.all { it.isSeries && it.channelName.isNotBlank() })
-        assertEquals("mitti-episode:${mittiDeBawayStore.episodes().last().number}", firstFocusableDeep(movieResults)?.tag)
+        assertEquals("poster:green:mitti-de-baway", firstFocusableDeep(movieResults)?.tag)
     }
 
     @Test fun allBuiltinChannelLogosDecodeAndSurviveExpiredRemoteIcons() = with(activity) {
@@ -284,13 +284,21 @@ class PlayerNavigationTest {
             selectMoviesTab(tab)
             layout()
             val expected = when (tab) {
-                // Mitti De Baway is represented by its dedicated episode
-                // section above the remaining Pakistani drama poster grid.
-                MoviesTab.SHOWS -> dramaCatalog.shows.filterNot { it.subjectId == "pkd:mitti-de-baway" }
+                // Mitti De Baway is the first series poster, followed by
+                // the remaining Pakistani drama poster cards.
+                MoviesTab.SHOWS -> listOf(MovieBox.Movie(
+                    subjectId = MittiDeBawayStore.SUBJECT_ID, title = "Mitti De Baway",
+                    year = "2026", posterUrl = MittiDeBawayStore.POSTER,
+                    isSeries = true, channelName = "Green TV",
+                )) + dramaCatalog.shows.filterNot {
+                    it.subjectId == "pkd:mitti-de-baway" || it.subjectId == MittiDeBawayStore.SUBJECT_ID
+                }.latestFirst()
                 else -> titles.filterNot { it.isSeries }
             }
             val grid = grid()
-            assertEquals(expected.latestFirst().map { "poster:${it.subjectId}" }, (0 until grid.childCount).map { grid.getChildAt(it).tag })
+            val expectedTags = if (tab == MoviesTab.SHOWS) expected.map { "poster:${it.subjectId}" }
+                else expected.latestFirst().map { "poster:${it.subjectId}" }
+            assertEquals(expectedTags, (0 until grid.childCount).map { grid.getChildAt(it).tag })
             val first = grid.getChildAt(0)
             assertEquals(width, first.width)
             val firstBand = (0 until grid.childCount).map(grid::getChildAt).takeWhile { it.top == first.top }

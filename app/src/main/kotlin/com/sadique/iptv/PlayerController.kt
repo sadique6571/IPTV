@@ -15,6 +15,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -82,6 +83,7 @@ internal class PlayerController(
     private var timeShiftGeneration = 0
     private var nativeLiveError = false
     private var wantedLiveQuality: String? = null
+    private var currentVideoHeight = 0
     private var liveCaptionsEnabled = false
     internal val isTimeShifting get() = timeShift != null
     internal val liveQualityKey get() = wantedLiveQuality
@@ -125,6 +127,13 @@ internal class PlayerController(
                 val caption = pendingCaption
                 pendingCaption = null
                 if (caption != null && englishCaptionOverride() == null) attachMovieCaption(caption)
+            }
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            currentVideoHeight = videoSize.height
+            if (liveChannel && wantedLiveQuality == null && !isTimeShifting) {
+                reportTracks(player?.currentTracks ?: Tracks.EMPTY)
             }
         }
 
@@ -345,6 +354,7 @@ internal class PlayerController(
         bufferEvents = 0
         liveChannel = live
         wantedLiveQuality = liveQuality
+        currentVideoHeight = 0
         this.movieBackup = movieBackup
         backupUrl = backup
         this.backupMessage = backupMessage
@@ -631,6 +641,7 @@ internal class PlayerController(
         pendingCaption = null
         firstFrameStartedAt = null
         liveChannel = false
+        currentVideoHeight = 0
         pendingMovieSeekMs = null
         movieBackup = null
         backupUrl = null
@@ -767,15 +778,21 @@ internal class PlayerController(
         }
         if (liveChannel && !isTimeShifting) {
             val preferred = wantedLiveQuality
-            val chosen = if (preferred == null) null else {
+            if (preferred != null) {
                 val height = preferred.substringBefore(':').toIntOrNull() ?: 0
                 val bitrate = preferred.substringAfter(':').toIntOrNull() ?: 0
-                options.firstOrNull { it.qualityKey == preferred }
+                val chosen = options.firstOrNull { it.qualityKey == preferred }
                     ?: options.filter { it.height in 1..height && it.bitrate in 1..bitrate }.maxByOrNull { it.bitrate }
                     ?: options.minByOrNull { it.bitrate.takeIf { rate -> rate > 0 } ?: Int.MAX_VALUE }
+                if (chosen != null) selectTrack(chosen)
+                selected = chosen?.let(options::indexOf) ?: -1
+            } else if (currentVideoHeight > 0) {
+                // In Auto mode, show the rendition currently decoded by
+                // the player; adaptive tracks may expose several selected
+                // representations in the same group.
+                val actual = options.indexOfLast { it.height == currentVideoHeight }
+                if (actual >= 0) selected = actual
             }
-            if (chosen != null) selectTrack(chosen)
-            selected = if (chosen == null) -1 else options.indexOf(chosen)
         }
         events.onTracksChanged(options, selected)
     }
