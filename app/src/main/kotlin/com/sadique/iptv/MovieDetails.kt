@@ -249,10 +249,7 @@ private fun MainActivity.setMovieDetailsAction(
 
 internal fun MainActivity.openMovieDetails(movie: MovieBox.Movie, enterEpisodes: Boolean = false) {
     if (movie.subjectId == MittiDeBawayStore.SUBJECT_ID) {
-        moviesTab = MoviesTab.SHOWS
-        markChipByTag(moviesTabRow, moviesTab)
-        renderCurrentMoviesTab()
-        showMoviesList()
+        openMittiDeBawayDetails()
         return
     }
     initialDetailsFocusPending = isTv
@@ -273,6 +270,7 @@ internal fun MainActivity.openMovieDetails(movie: MovieBox.Movie, enterEpisodes:
     movieDetailsMeta.text = ""
     renderMovieSynopsis("")
     movieResumeButton.visibility = View.GONE
+    movieDownloadButton.visibility = View.VISIBLE
     movieDetailsPoster.removeAllViews()
     movieDetailsPoster.addView(posterTile(movie.posterUrl, movie.title, subjectId = movie.subjectId, isSeries = movie.isSeries, year = movie.year))
     movieDetailsPoster.visibility = View.VISIBLE
