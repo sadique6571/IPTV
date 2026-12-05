@@ -290,6 +290,24 @@ internal fun MainActivity.applyControlVisibility() {
     movieQualityButton.visibility = if ((movie || live) && videoOptions.isNotEmpty() ||
         movieQualities || playerController?.isTimeShifting == true
     ) View.VISIBLE else View.GONE
+    if (live) {
+        val activeResolution = videoOptions.getOrNull(selectedVideoIndex)?.height
+            ?.takeIf { it > 0 }?.let { "${it}p" }
+        val automatic = playerController?.liveQualityKey == null
+        movieQualityButton.text = when {
+            activeResolution != null && automatic -> "Auto · $activeResolution"
+            activeResolution != null -> activeResolution
+            automatic -> "Auto"
+            else -> "Quality"
+        }
+        movieQualityButton.contentDescription = buildString {
+            append(if (automatic) "Automatic quality" else "Manual quality")
+            if (activeResolution != null) append(" · currently $activeResolution")
+        }
+    } else {
+        movieQualityButton.text = "Quality"
+        movieQualityButton.contentDescription = "Quality"
+    }
     goLiveButton.visibility = if (live) View.VISIBLE else View.GONE
     goLiveButton.text = if (playerController?.isTimeShifting == true) "Go Live" else "LIVE"
     compactOptions.visibility = if ((0 until compactOptions.childCount).any {
@@ -300,6 +318,9 @@ internal fun MainActivity.applyControlVisibility() {
     topTitleLabel.text = if (movie) topBarTitle() else selected?.name ?: if (moviesOpen) {
         currentPlayTitle.ifBlank { "Movies & Series" }
     } else ""
+    // Mitti's YouTube embed already supplies its own video title. Hide
+    // the app's duplicate title while keeping the app back button.
+    topTitleLabel.visibility = if (movie && playingMittiEpisode != null) View.GONE else View.VISIBLE
     if (movie && topTitleLabel.text.isBlank()) fetchTopBarTitle(playingMovie?.subjectId.orEmpty())
     playerController?.setSubtitleControlsVisible(visible && (movie || live) && overlayBar.parent === screen)
 
@@ -431,7 +452,9 @@ internal fun MainActivity.showQualityPopup(anchor: View) {
     }
     val popup = PlayerPopupMenu(this, anchor)
     val options = videoOptions.toList()
-    if (options.size > 1) popup.row("Auto", {
+    val liveResolution = if (channel != null) options.getOrNull(selectedVideoIndex)?.height
+        ?.takeIf { it > 0 }?.let { " · currently ${it}p" }.orEmpty() else ""
+    if (options.size > 1 || channel != null) popup.row("Auto$liveResolution", {
         if (channel != null) controller?.liveQualityKey == null else selectedVideoIndex !in options.indices
     }) {
         if (channel != null) {
@@ -442,7 +465,10 @@ internal fun MainActivity.showQualityPopup(anchor: View) {
         selectedVideoIndex = -1
     }
     for ((index, option) in options.withIndex().sortedWith(compareBy({ it.value.height }, { it.value.bitrate }))) {
-        popup.row(option.label, { options.size == 1 || selectedVideoIndex == index }) {
+        popup.row(option.label, {
+            if (channel != null) controller?.liveQualityKey == option.qualityKey
+            else options.size == 1 || selectedVideoIndex == index
+        }) {
             if (channel != null) {
                 controller?.setLiveQuality(option)
                 getSharedPreferences("iptv_live_quality", Context.MODE_PRIVATE).edit()
@@ -585,11 +611,11 @@ internal fun MainActivity.playEmbed(videoId: String, loop: Boolean = true) {
     val embedUrl = when {
         isDirectWeb -> ""
         isMitti ->
-            "https://www.youtube-nocookie.com/embed/$youtubeId?autoplay=1&amp;playsinline=1&amp;controls=0&amp;modestbranding=1&amp;rel=0&amp;iv_load_policy=3&amp;disablekb=1&amp;fs=0&amp;enablejsapi=1$mittiParams"
+            "https://www.youtube-nocookie.com/embed/$youtubeId?autoplay=1&amp;playsinline=1&amp;controls=0&amp;rel=0&amp;iv_load_policy=3&amp;disablekb=1&amp;fs=0&amp;enablejsapi=1$mittiParams"
         isPlainVideo ->
-            "https://www.youtube-nocookie.com/embed/$youtubeId?autoplay=1&amp;playsinline=1&amp;controls=0&amp;modestbranding=1&amp;rel=0&amp;iv_load_policy=3&amp;disablekb=1&amp;fs=0&amp;enablejsapi=1$loopParams"
+            "https://www.youtube-nocookie.com/embed/$youtubeId?autoplay=1&amp;playsinline=1&amp;controls=0&amp;rel=0&amp;iv_load_policy=3&amp;disablekb=1&amp;fs=0&amp;enablejsapi=1$loopParams"
         videoId.matches(Regex("yt-channel:UC[A-Za-z0-9_-]{22}")) ->
-            "https://www.youtube-nocookie.com/embed/live_stream?channel=${videoId.substringAfter(':')}&amp;autoplay=1&amp;playsinline=1&amp;controls=0&amp;modestbranding=1&amp;rel=0&amp;iv_load_policy=3&amp;disablekb=1&amp;fs=0&amp;enablejsapi=1"
+            "https://www.youtube-nocookie.com/embed/live_stream?channel=${videoId.substringAfter(':')}&amp;autoplay=1&amp;playsinline=1&amp;controls=0&amp;rel=0&amp;iv_load_policy=3&amp;disablekb=1&amp;fs=0&amp;enablejsapi=1"
         videoId.matches(Regex("dm:[A-Za-z0-9]{5,12}")) ->
             "https://www.dailymotion.com/embed/video/${videoId.substringAfter(':')}?autoplay=1&amp;ui-logo=false&amp;ui-start-screen-info=false&amp;sharing-enable=false"
         else -> {
