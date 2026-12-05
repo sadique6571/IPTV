@@ -1323,8 +1323,8 @@ class MainActivity : Activity() {
         // no click handler of its own (useController=false), so taps on it
         // reach this listener; taps on the overlay buttons are consumed by
         // the buttons themselves. WebView embeds (YouTube) consume their
-        // own touches, so this does not fire for web channels — their
-        // controls never auto-hide either (see hidePlayerControls).
+        // own touches, so the WebView tap catcher toggles controls for
+        // embeds; direct web pages show them from their touch listener.
         // SingleTapConfirmed only fires when the tap is NOT the first half
         // of a double-tap, so the two gestures never fight.
         if (!isTv) {
@@ -1725,9 +1725,9 @@ class MainActivity : Activity() {
      * - Phone: the player stays on top (16:9, at most 40% of the
      *   display height) with the browser filling the rest below it,
      *   but docked — square corners, flush, no floating gap.
-     * - Both: the status bar stays visible with the "Back to TV"
-     *   button, and the player controls stay pinned on the player
-     *   (no auto-hide), so fullscreen is always one tap away.
+     * - Phone: controls auto-hide after playback starts and return
+     *   when the player is tapped. TV controls stay visible for D-pad
+     *   navigation. The status bar keeps the "Back to TV" button.
      * When the mini player is off, the same function restores the
      * normal layout for the current orientation. It must run AFTER
      * updateFullscreenUi (which also sets the header), so it is called
