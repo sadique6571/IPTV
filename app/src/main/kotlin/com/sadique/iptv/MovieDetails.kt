@@ -247,7 +247,10 @@ private fun MainActivity.setMovieDetailsAction(
 }
 
 
+private class CatalogTitleMissing : IOException("No matching catalog title")
+
 internal fun MainActivity.openMovieDetails(movie: MovieBox.Movie, enterEpisodes: Boolean = false) {
+    dramaCatalog.legacyMatch(movie)?.let { return openMovieDetails(it, enterEpisodes) }
     if (movie.subjectId == MittiDeBawayStore.SUBJECT_ID) {
         openMittiDeBawayDetails()
         return
@@ -290,34 +293,32 @@ internal fun MainActivity.openMovieDetails(movie: MovieBox.Movie, enterEpisodes:
     imports.execute {
         try {
             val page = catalogPage(movie.subjectId)
-            var fromCache = false
-            val source = if (page == null) movie else {
-                val cachedId = movieBox.cachedSubjectId(movie.title, movie.year, movie.isSeries)
-                if (cachedId != null) {
-                    // Seen before: the subjectId never changes, so skip
-                    // the search entirely and go straight to details.
-                    fromCache = true
-                    movie.copy(subjectId = cachedId)
-                } else {
-                    val matcher = MovieTitleSearch(movie.title)
-                    val match = movieBox.search(movie.title, emptyList()).firstOrNull {
-                        it.isSeries == movie.isSeries && it.year == movie.year && matcher.relevance(it.title) == 5
-                    }
-                    if (match == null) throw IOException("No matching catalog title")
-                    movieBox.cacheSubjectId(movie.title, movie.year, movie.isSeries, match.subjectId)
-                    match
+            fun resolveCatalogMatch(): MovieBox.Movie {
+                val matcher = MovieTitleSearch(movie.title)
+                val candidates = movieBox.search(movie.title, emptyList()).filter {
+                    it.isSeries == movie.isSeries && matcher.relevance(it.title) == 5
                 }
+                return candidates.firstOrNull { it.year == movie.year }
+                    ?: candidates.singleOrNull { it.year.isBlank() || movie.year.isBlank() }
+                    ?: throw CatalogTitleMissing()
             }
-            val metadata = try {
-                movieBox.details(source.subjectId)
-            } catch (failure: IOException) {
-                // A cached subjectId that no longer resolves must not
-                // poison retries — drop it so the next open searches
-                // fresh. (A blocked title is not a bad cache entry.)
-                if (fromCache && failure !is MovieBox.BlockedException) {
-                    movieBox.evictSubjectId(movie.title, movie.year, movie.isSeries)
+            val cached = if (page != null) movieBox.cachedSubjectId(movie.title, movie.year, movie.isSeries) else null
+            val metadata = if (page == null) movieBox.details(movie.subjectId) else {
+                val cachedDetails = cached?.let { id ->
+                    try {
+                        movieBox.details(id)
+                    } catch (e: MovieBox.BlockedException) {
+                        throw e
+                    } catch (_: IOException) {
+                        movieBox.evictSubjectId(movie.title, movie.year, movie.isSeries)
+                        null
+                    }
                 }
-                throw failure
+                cachedDetails ?: resolveCatalogMatch().let { match ->
+                    movieBox.details(match.subjectId).also {
+                        movieBox.cacheSubjectId(movie.title, movie.year, movie.isSeries, match.subjectId)
+                    }
+                }
             }
             val details = if (metadata.movie.posterUrl.isBlank() && movie.posterUrl.isNotBlank())
                 metadata.copy(movie = metadata.movie.copy(posterUrl = movie.posterUrl)) else metadata
@@ -333,7 +334,7 @@ internal fun MainActivity.openMovieDetails(movie: MovieBox.Movie, enterEpisodes:
                     return@runOnUiThread
                 }
                 val page = catalogPage(movie.subjectId)
-                if (page != null) {
+                if (page != null && failure is CatalogTitleMissing) {
                     setMovieDetailsAction("Is title ke streaming options dekhein.") {
                         try {
                             startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(page)))
@@ -521,8 +522,13 @@ internal fun MainActivity.loadSeriesSeasons(subjectId: String? = null, preferred
             runOnUiThread {
                 if (isDestroyed || request != movieSeasonsRequest) return@runOnUiThread
                 currentPlayTitle = details.movie.title
-                currentSeriesSeasons = seasons
-                if (seasons.isEmpty()) {
+                val available = (seasons + details.listedSeasons).groupBy { it.number }
+                    .toSortedMap().map { (number, entries) ->
+                        MovieBox.Season(number, entries.first().name,
+                            entries.flatMap { it.episodes }.distinctBy { it.number }.sortedBy { it.number })
+                    }
+                currentSeriesSeasons = available
+                if (available.isEmpty()) {
                     setMovieDetailsAction("Is series ke seasons nahi mile.") {
                         loadSeriesSeasons(id, preferredSeason)
                     }
@@ -533,7 +539,7 @@ internal fun MainActivity.loadSeriesSeasons(subjectId: String? = null, preferred
                 movieEpisodeLabel.visibility = View.VISIBLE
                 movieEpisodeColumn.visibility = View.VISIBLE
                 rebuildSeasonChips()
-                selectSeason(seasons.firstOrNull { it.number == preferredSeason }?.number ?: seasons.first().number)
+                selectSeason(available.firstOrNull { it.number == preferredSeason }?.number ?: available.first().number)
             }
         } catch (_: IOException) {
             runOnUiThread {
@@ -871,9 +877,11 @@ internal fun MainActivity.playMovieStream(
     // Fallback file: another resolved quality of the same episode/movie.
     // If the file server refuses the first URL (rate limit / dead link),
     // the player tries this one before giving up.
-    val backup = currentMovieStreams.takeIf { streams -> streams.any { it.url == url } }
-        ?.firstOrNull { it.url != url }
-    playerController?.play(url, headers, movieBackup = backup, subtitle = subtitleConfig,
+    val backups = currentMovieStreams.takeIf { streams -> streams.any { it.url == url } }
+        .orEmpty().filter { it.url != url }.sortedByDescending {
+            it.codec.contains("avc", true) || it.codec.contains("264")
+        }
+    playerController?.play(url, headers, movieAlternates = backups, subtitle = subtitleConfig,
         movieStartedAt = startedAt, startPositionMs = positionMs, autoplay = autoplay)
     captionTask?.cancel(true)
     captionRequest++

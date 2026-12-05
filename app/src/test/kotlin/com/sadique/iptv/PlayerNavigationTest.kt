@@ -132,8 +132,9 @@ class PlayerNavigationTest {
         selectMoviesTab(MoviesTab.SHOWS)
         layout()
         assertNotNull(movieResults.findViewWithTag<View>("poster:green:mitti-de-baway"))
-        assertNotNull(movieResults.findViewWithTag<View>("poster:pkd:dar-e-nijaat"))
-        assertTrue(dramaCatalog.shows.all { it.isSeries && it.channelName.isNotBlank() })
+        assertNull(movieResults.findViewWithTag<View>("poster:pkd:dar-e-nijaat"))
+        assertNotNull(movieResults.findViewWithTag<View>("poster:${PakistaniDramas.darENijaat.subjectId}"))
+        assertTrue(dramaCatalog.shows.all { it.isSeries && it.subjectId.all(Char::isDigit) })
         assertEquals("poster:green:mitti-de-baway", firstFocusableDeep(movieResults)?.tag)
     }
 
@@ -314,6 +315,10 @@ class PlayerNavigationTest {
     }
 
     @Test fun homeFitsTwoCompleteRailsAndTabsUseTheSameCardsWithVisibleFocus() = with(activity) {
+        val rows = org.json.JSONArray()
+        for (n in 1..24) rows.put(org.json.JSONObject().put("id", n.toString())
+            .put("title", "Cached Urdu series $n").put("year", "2026"))
+        getSharedPreferences("moviebox_pk_series_v1", 0).edit().putString("rows", rows.toString()).commit()
         val titles = (1..32).map {
             MovieBox.Movie("item$it", "Example title $it", "2026", isHindi = true,
                 isSeries = it > 20, genres = setOf(if (it % 2 == 0) "crm" else "act"))

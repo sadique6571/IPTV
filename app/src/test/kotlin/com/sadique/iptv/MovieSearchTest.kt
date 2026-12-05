@@ -17,15 +17,14 @@ class MovieSearchTest {
         assertEquals(unrelated, MovieTitleSearch("Another series").rankForBrowse(candidates).first())
     }
 
-    @Test fun scheduleOnlyAddsScriptedDomesticShowsFromPakistaniBroadcasters() {
-        val network = org.json.JSONObject().put("name", "ARY Digital").put("country", org.json.JSONObject().put("code", "PK"))
-        val show = org.json.JSONObject().put("id", 1).put("name", "Drama").put("type", "Scripted")
-            .put("language", "Urdu").put("network", network).put("premiered", "2025-03-01")
-        assertEquals("ARY Digital", PakistaniDramas.scheduledDrama(show)?.channelName)
-        assertEquals(null, PakistaniDramas.scheduledDrama(show.put("type", "Reality")))
-        assertEquals(null, PakistaniDramas.scheduledDrama(show.put("type", "Scripted").put("language", "Turkish")))
-        network.getJSONObject("country").put("code", "IN")
-        assertEquals(null, PakistaniDramas.scheduledDrama(show.put("language", "Urdu")))
+    @Test fun dramaFeedRequiresAMovieBoxUrduSeriesFromPakistan() {
+        val drama = PakistaniDramas.darENijaat
+        assertTrue(PakistaniDramas.accepts(drama, emptyList(), emptyList()))
+        assertFalse(PakistaniDramas.accepts(drama.copy(subjectId = "pkd:dar-e-nijaat"), listOf("Pakistan"), listOf("Urdu")))
+        val fresh = MovieBox.Movie("123", "New drama", isSeries = true)
+        assertTrue(PakistaniDramas.accepts(fresh, listOf("PK"), listOf("Urdu")))
+        assertFalse(PakistaniDramas.accepts(fresh, listOf("India"), listOf("Urdu")))
+        assertFalse(PakistaniDramas.accepts(fresh.copy(isSeries = false), listOf("PK"), listOf("Urdu")))
     }
 
     @Test fun browseListsRelevantHindiReleasesNewestFirst() {

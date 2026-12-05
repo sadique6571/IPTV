@@ -3,92 +3,81 @@ package com.sadique.iptv
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 
+/** Only MovieBox subjects belong in this catalogue. Old schedule IDs are read by the
+ * details screen solely to migrate favorites from earlier builds. */
 internal class PakistaniDramas(context: Context) {
-    private val prefs = context.getSharedPreferences("pakistani_tv_dramas", Context.MODE_PRIVATE)
-    private val bundled = context.assets.open("discovery/pakistani-dramas.json").bufferedReader().use {
-        readTitles(JSONArray(it.readText()))
-    }
-    @Volatile var shows = merge(bundled, runCatching {
-        readTitles(JSONArray(prefs.getString("shows", "[]")))
-    }.getOrDefault(emptyList()))
+    private val prefs = context.getSharedPreferences("moviebox_pk_series_v1", Context.MODE_PRIVATE)
+    @Volatile var shows = (readCache() + darENijaat).distinctBy { it.subjectId }.latestFirst()
         private set
 
-    /** One small national schedule request a day. A missing listing never removes a known drama. */
-    fun refresh(): Boolean {
-        val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("Asia/Karachi")
-        }.format(Date())
-        if (prefs.getString("day", "") == day) return false
-        val connection = URL("https://api.tvmaze.com/schedule?country=PK&date=$day").openConnection() as HttpURLConnection
-        val schedule = try {
-            connection.connectTimeout = 3000
-            connection.readTimeout = 4500
-            connection.inputStream.bufferedReader().use { JSONArray(it.readText()) }
-        } finally { connection.disconnect() }
-        val additions = (0 until schedule.length()).mapNotNull {
-            schedule.optJSONObject(it)?.optJSONObject("show")?.let(::scheduledDrama)
+    @Synchronized fun refresh(box: MovieBox): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - prefs.getLong("success", 0) in 0 until 6 * 60 * 60_000L ||
+            now - prefs.getLong("attempt", 0) in 0 until 2 * 60_000L) return false
+        prefs.edit().putLong("attempt", now).apply()
+        val fresh = mutableListOf<MovieBox.Movie>()
+        for (page in 1..2) fresh += box.searchPakistaniShows("Urdu", page)
+        // Some native-language entries have no [Urdu] suffix. Look up a bounded
+        // batch of shows from MovieBox's Hot Pakistan TV collection by name.
+        val offset = prefs.getInt("offset", 0)
+        repeat(4) { i ->
+            val title = collection.keys.elementAt((offset + i) % collection.size)
+            fresh += box.searchPakistaniShows(title, 1)
         }
-        val updated = merge(shows, additions)
-        val entries = JSONArray()
-        updated.filter { it.subjectId.startsWith("pkmaze:") }.forEach {
-            entries.put(JSONObject().put("id", it.subjectId).put("title", it.title).put("year", it.year)
-                .put("premiered", it.releaseDate).put("channel", it.channelName).put("poster", it.posterUrl))
-        }
-        prefs.edit().putString("day", day).putString("shows", entries.toString()).apply()
-        if (updated == shows) return false
+        prefs.edit().putInt("offset", (offset + 4) % collection.size).apply()
+        if (fresh.isEmpty()) return false
+        val updated = (fresh + shows).distinctBy { it.subjectId }.latestFirst()
+        val rows = JSONArray()
+        updated.forEach { m -> rows.put(JSONObject().put("id", m.subjectId).put("title", m.title)
+            .put("poster", m.posterUrl).put("year", m.year).put("date", m.releaseDate).put("channel", m.channelName)) }
+        prefs.edit().putLong("success", now).putString("rows", rows.toString()).apply()
+        if (shows == updated) return false
         shows = updated
         return true
     }
 
+    private fun readCache() = runCatching {
+        val rows = JSONArray(prefs.getString("rows", "[]"))
+        (0 until rows.length()).mapNotNull { i ->
+            val row = rows.getJSONObject(i)
+            val id = row.getString("id").takeIf { it.isNotBlank() && it.all(Char::isDigit) } ?: return@mapNotNull null
+            MovieBox.Movie(id, row.getString("title"), row.optString("year"), row.optString("poster"),
+                isSeries = true, releaseDate = row.optString("date"), channelName = row.optString("channel"))
+        }
+    }.getOrDefault(emptyList())
+
+    fun legacyMatch(movie: MovieBox.Movie): MovieBox.Movie? =
+        if (page(movie.subjectId) == null) null else shows.firstOrNull {
+            titleKey(it.title) == titleKey(movie.title) && (movie.year.isBlank() || it.year == movie.year)
+        }
+
     companion object {
-        private val dramaSlug = Regex("[a-z0-9]+(?:-[a-z0-9]+)*")
-        private val channels = setOf("ARY Digital", "HUM TV", "Geo Entertainment", "Green Entertainment",
-            "Express Entertainment", "LTN Family", "PTV Home", "TV One", "A Plus", "Aan TV",
-            "Aaj Entertainment", "ARY Zindagi", "HUM Sitaray")
-        private val languages = setOf("Urdu", "Punjabi", "Sindhi", "Pashto", "Balochi", "Saraiki")
+        val darENijaat = MovieBox.Movie("4646055293233816640", "Dar E Nijaat [Urdu]", "2026",
+            "https://pbcdnw.aoneroom.com/image/2026/07/16/7d1064646fac8ebcfc102677e7e97669.jpg",
+            isSeries = true, releaseDate = "2026-08-01", channelName = "ARY Digital")
+
+        private val collection = mapOf("Aik Aur Pakeezah" to "2026", "Doctor Bahu" to "2026",
+            "Iblees" to "2026", "Dar E Nijaat" to "2026", "Be Rung" to "2024", "Jaan Nisar" to "2024",
+            "Kabhi Main Kabhi Tum" to "2024", "Iqtidar" to "2024", "Sunn Mere Dil" to "2024",
+            "Yahya" to "2024", "Duniyapur" to "2024", "Ishq Murshid" to "2023")
+
+        fun accepts(movie: MovieBox.Movie, countries: List<String>, languages: List<String>): Boolean {
+            if (!movie.isSeries || movie.subjectId.isEmpty() || !movie.subjectId.all(Char::isDigit) ||
+                movie.title.contains("[Hindi]", true) || movie.title.contains("[English]", true)) return false
+            val urdu = movie.title.contains("[Urdu]", true) || languages.any {
+                it.equals("Urdu", true) || it.equals("ur", true) || it == "اردو"
+            }
+            val pk = countries.any { it.equals("PK", true) || it.equals("Pakistan", true) }
+            val known = collection.any { (name, year) -> titleKey(movie.title) == titleKey(name) && movie.year == year }
+            return pk && urdu || known && (urdu || languages.isEmpty())
+        }
 
         fun page(id: String): String? = when {
-            id.startsWith("pkd:") -> id.substringAfter(':').takeIf(dramaSlug::matches)?.let { "https://dramas.pk/drama/$it/" }
+            id.startsWith("pkd:") -> id.substringAfter(':').takeIf { it.matches(Regex("[a-z0-9-]+")) }?.let { "https://dramas.pk/drama/$it/" }
             id.startsWith("pkmaze:") -> id.substringAfter(':').toLongOrNull()?.takeIf { it > 0 }?.let { "https://www.tvmaze.com/shows/$it" }
             else -> null
         }
-
-        internal fun scheduledDrama(show: JSONObject): MovieBox.Movie? {
-            val network = show.optJSONObject("network") ?: return null
-            if (network.optJSONObject("country")?.optString("code") != "PK" ||
-                show.optString("type") != "Scripted" || show.optString("language") !in languages) return null
-            val channel = channels.firstOrNull { it.equals(network.optString("name"), true) } ?: return null
-            val id = show.optLong("id")
-            val title = show.optString("name").trim()
-            val date = show.optString("premiered")
-            if (id <= 0 || title.isEmpty() || !date.matches(Regex("""\d{4}-\d{2}-\d{2}""")) ||
-                MovieBox.blockedCatalogTitle(title)) return null
-            val poster = show.optJSONObject("image")?.optString("medium").orEmpty().takeIf { it.startsWith("https://") }.orEmpty()
-            return MovieBox.Movie("pkmaze:$id", title, date.take(4), poster, isSeries = true, releaseDate = date, channelName = channel)
-        }
-
-        private fun readTitles(rows: JSONArray): List<MovieBox.Movie> = buildList {
-            for (i in 0 until rows.length()) {
-                val r = rows.optJSONObject(i) ?: continue
-                val id = r.optString("id")
-                val title = r.optString("title")
-                val channel = r.optString("channel")
-                if (page(id) == null || channel !in channels || title.isBlank() || MovieBox.blockedCatalogTitle(title)) continue
-                add(MovieBox.Movie(id, title, r.optString("year"), r.optString("poster"), isSeries = true,
-                    releaseDate = r.optString("premiered"), channelName = channel))
-            }
-        }
-
-        private fun merge(known: List<MovieBox.Movie>, incoming: List<MovieBox.Movie>) =
-            (known + incoming).distinctBy { it.subjectId }
-                .distinctBy { Triple(titleKey(it.title), it.year, it.channelName) }.latestFirst()
     }
 }
 

@@ -8,20 +8,22 @@ internal fun MainActivity.recoverPoster(view: ImageView, failed: String, id: Str
     val prefs = getSharedPreferences("movie_artwork", Context.MODE_PRIVATE)
     posterWorker.execute {
         if (id in posterMisses) return@execute
-        var alternate = prefs.getString(id, null)?.takeUnless { it == failed }
+        val movieBoxDrama = dramaCatalog.shows.any { it.subjectId == id }
+        val cacheKey = if (movieBoxDrama) "moviebox:$id" else id
+        var alternate = prefs.getString(cacheKey, null)?.takeUnless { it == failed }
         if (alternate == null) {
-            val details = if (id.all(Char::isDigit) && year.isBlank())
+            val details = if (id.all(Char::isDigit) && (year.isBlank() || movieBoxDrama))
                 runCatching { posterMetadata.details(id).movie }.getOrNull() else null
             alternate = details?.posterUrl?.takeIf { it.isNotBlank() && it != failed }
-                ?: runCatching { providerCatalog.poster(title, series, details?.year.orEmpty().ifEmpty { year }) }
+                ?: if (movieBoxDrama) null else runCatching { providerCatalog.poster(title, series, details?.year.orEmpty().ifEmpty { year }) }
                     .getOrNull()?.takeIf { it.isNotBlank() && it != failed }
         }
         if (alternate.isNullOrBlank()) { posterMisses += id; return@execute }
         val url = alternate
-        prefs.edit().putString(id, url).apply()
+        prefs.edit().putString(cacheKey, url).apply()
         runOnUiThread {
             if (!isDestroyed && view.tag == failed) LogoLoader.load(this, url, view, 320, background = true) {
-                prefs.edit().remove(id).apply()
+                prefs.edit().remove(cacheKey).apply()
             }
         }
     }

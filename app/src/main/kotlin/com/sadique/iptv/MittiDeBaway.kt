@@ -142,7 +142,7 @@ internal fun MainActivity.renderMittiDeBawaySection() {
     movieResults.addView(sectionLabel("Pakistani Dramas"))
     val mitti = mittiMovie()
     val shows = listOf(mitti) + dramaCatalog.shows.filterNot {
-        it.subjectId == "pkd:mitti-de-baway" || it.subjectId == MittiDeBawayStore.SUBJECT_ID
+        titleKey(it.title) == titleKey(mitti.title)
     }.latestFirst()
     addMovieGrid(shows, moviesTabRow.findViewWithTag(moviesTab))
     linkMoviesTabFocus()

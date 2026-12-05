@@ -103,6 +103,7 @@ internal class MovieBox(context: Context) {
         // "the-body-hindi-AMlsju1DK46") — the H5 play endpoint needs
         // it in the Referer header.
         val detailPath: String = "",
+        val listedSeasons: List<Season> = emptyList(),
     )
 
     data class CaptionLookup(val streamId: String, val subjectId: String, val detailPath: String)
@@ -251,12 +252,18 @@ internal class MovieBox(context: Context) {
         emptyList()
     }
 
-    private fun searchPage(query: String, page: Int): List<Movie> {
+    internal fun searchPakistaniShows(query: String, page: Int): List<Movie> = try {
+        searchPage(query, page, pakistaniOnly = true)
+    } catch (_: IOException) {
+        emptyList()
+    }
+
+    private fun searchPage(query: String, page: Int, pakistaniOnly: Boolean = false): List<Movie> {
         val body = JSONObject().apply {
             put("keyword", query)
             put("page", page)
             put("perPage", 15)
-            put("subjectType", 0)
+            put("subjectType", if (pakistaniOnly) 2 else 0)
         }.toString()
         val data = request("POST", "$BASE/subject-api/search/v2", body)
         val results = data.optJSONArray("results") ?: return emptyList()
@@ -264,7 +271,11 @@ internal class MovieBox(context: Context) {
         for (i in 0 until results.length()) {
             val subjects = results.optJSONObject(i)?.optJSONArray("subjects") ?: continue
             for (j in 0 until subjects.length()) {
-                parseSearchMovie(subjects.optJSONObject(j))?.let { movies += it }
+                val raw = subjects.optJSONObject(j) ?: continue
+                val movie = parseSearchMovie(raw) ?: continue
+                if (!pakistaniOnly || PakistaniDramas.accepts(movie,
+                        stringList(raw, "countryName", "country", "countries"),
+                        stringList(raw, "audioLanguage", "language", "lanName"))) movies += movie
             }
         }
         return movies
@@ -338,6 +349,8 @@ internal class MovieBox(context: Context) {
             subtitles = subtitles,
             detectors = detectors,
             detailPath = detailPath,
+            listedSeasons = listOfNotNull(data.optJSONObject("resource"), subject.optJSONObject("resource"), data, subject)
+                .firstNotNullOfOrNull { parseSeasons(it).takeIf { rows -> rows.isNotEmpty() } }.orEmpty(),
         )
     }
 
@@ -353,8 +366,7 @@ internal class MovieBox(context: Context) {
         fun add(stream: MovieStream) {
             if (stream.url.isEmpty() || !stream.url.startsWith("http")) return
             if (isDeprecationNoticeUrl(stream.url)) return
-            val base = stream.url.substringBefore('?')
-            if (!seen.add(base)) return
+            if (!seen.add(stream.url)) return
             found += stream
         }
         // 1. resourceDetectors — the real signed mp4 files (primary source).
