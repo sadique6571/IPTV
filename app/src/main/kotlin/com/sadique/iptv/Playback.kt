@@ -137,6 +137,7 @@ internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true, resta
     playPauseButton.setImageResource(R.drawable.ic_pause)
     // A fresh player starts at the stored volume, so a muted session
     // does not survive a channel change — reset the mute state here.
+    liveRowHeight = 0
     videoOptions = emptyList()
     selectedVideoIndex = -1
     seekable = false
@@ -290,24 +291,8 @@ internal fun MainActivity.applyControlVisibility() {
     movieQualityButton.visibility = if ((movie || live) && videoOptions.isNotEmpty() ||
         movieQualities || playerController?.isTimeShifting == true
     ) View.VISIBLE else View.GONE
-    if (live) {
-        val activeResolution = videoOptions.getOrNull(selectedVideoIndex)?.height
-            ?.takeIf { it > 0 }?.let { "${it}p" }
-        val automatic = playerController?.liveQualityKey == null
-        movieQualityButton.text = when {
-            activeResolution != null && automatic -> "Auto · $activeResolution"
-            activeResolution != null -> activeResolution
-            automatic -> "Auto"
-            else -> "Quality"
-        }
-        movieQualityButton.contentDescription = buildString {
-            append(if (automatic) "Automatic quality" else "Manual quality")
-            if (activeResolution != null) append(" · currently $activeResolution")
-        }
-    } else {
-        movieQualityButton.text = "Quality"
-        movieQualityButton.contentDescription = "Quality"
-    }
+    movieQualityButton.text = "Quality"
+    movieQualityButton.contentDescription = "Quality"
     goLiveButton.visibility = if (live) View.VISIBLE else View.GONE
     goLiveButton.text = if (playerController?.isTimeShifting == true) "Go Live" else "LIVE"
     compactOptions.visibility = if ((0 until compactOptions.childCount).any {

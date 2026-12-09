@@ -50,6 +50,7 @@ internal class PlayerController(
         fun onError(message: String)
         fun onEnded()
         fun onPlayingChanged(isPlaying: Boolean)
+        fun onLiveHeightChanged(height: Int)
         fun onTracksChanged(options: List<VideoOption>, selectedIndex: Int)
         fun onSeekableChanged(seekable: Boolean, durationMs: Long)
         fun onMovieBackupSwitch(stream: MovieBox.MovieStream)
@@ -84,6 +85,10 @@ internal class PlayerController(
     private var nativeLiveError = false
     private var wantedLiveQuality: String? = null
     private var currentVideoHeight = 0
+        set(value) {
+            field = value
+            events.onLiveHeightChanged(if (liveChannel) value else 0)
+        }
     private var liveCaptionsEnabled = false
     internal val isTimeShifting get() = timeShift != null
     internal val liveQualityKey get() = wantedLiveQuality

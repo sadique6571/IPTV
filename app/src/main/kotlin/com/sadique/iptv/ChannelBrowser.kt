@@ -472,6 +472,7 @@ internal fun MainActivity.channelRow(channel: Channel): View {
         visibility = if (isPlaying) View.VISIBLE else View.GONE
         setPadding(dp(4), 0, dp(8), 0)
     }
+    if (isPlaying) updatePlayingBadge(eq)
     row.addView(eq)
 
     // One horizontal step from the channel row toggles its favorite.
@@ -600,9 +601,20 @@ internal fun MainActivity.markActiveFilter() {
 
 /** Highlights the playing row (rows carry the channel key as their tag)
  * and toggles its cyan playing indicator. */
+internal fun MainActivity.updatePlayingBadge(badge: TextView) {
+    val hasVideo = liveRowHeight > 0
+    val resolution = liveRowHeight.toString() + "p"
+    badge.text = if (hasVideo) resolution else "▶"
+    badge.contentDescription = if (hasVideo) "Current channel, $resolution" else "Current channel"
+    badge.background = if (hasVideo) shape(cyan, cyan) else null
+    badge.setTextColor(if (hasVideo) Color.BLACK else cyan)
+    badge.setPadding(dp(4), 0, dp(4), 0)
+}
+
 internal fun MainActivity.markPlayingRow() {
     val key = selected?.key
     val next = key?.let { list.findViewWithTag<View>(it) }
+    next?.findViewWithTag<TextView>("eq")?.let { updatePlayingBadge(it) }
     if (highlightedRow === next) return
     highlightedRow?.apply {
         findViewWithTag<View>("eq")?.visibility = View.GONE

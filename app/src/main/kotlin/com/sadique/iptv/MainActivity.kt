@@ -271,6 +271,7 @@ class MainActivity : Activity() {
     internal var allowMainFrameHosts: Set<String> = emptySet()
     internal val ytLivePollRunnable = Runnable { pollYtLive() }
     internal var fullScreen = false
+    internal var liveRowHeight = 0
     internal var highlightedRow: View? = null
     internal var currentMatches = emptyList<Channel>()
     // Pakistani entertainment channels pinned to the top of the All /
@@ -1451,6 +1452,10 @@ class MainActivity : Activity() {
                         applyControlVisibility()
                         if (isPlaying) scheduleHideControls()
                     }
+                }
+                override fun onLiveHeightChanged(height: Int) {
+                    liveRowHeight = height
+                    highlightedRow?.findViewWithTag<TextView>("eq")?.let { updatePlayingBadge(it) }
                 }
                 override fun onTracksChanged(
                     options: List<PlayerController.VideoOption>,
