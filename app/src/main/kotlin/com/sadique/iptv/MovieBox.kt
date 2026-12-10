@@ -296,8 +296,8 @@ internal class MovieBox(context: Context) {
         return movies.distinctBy { it.subjectId }
     }
 
-    fun details(subjectId: String): Details {
-        cachedDetails(subjectId)?.let { return it }
+    fun details(subjectId: String, refresh: Boolean = false): Details {
+        if (!refresh) cachedDetails(subjectId)?.let { return it }
         val fresh = loadDetails(subjectId)
         synchronized(detailsCache) {
             detailsCache[subjectId] = fresh to System.currentTimeMillis()
@@ -387,32 +387,7 @@ internal class MovieBox(context: Context) {
             found += stream
         }
         // 1. resourceDetectors — the real signed mp4 files (primary source).
-        val detectors = details.detectors
-        if (detectors != null) {
-            for (i in 0 until detectors.length()) {
-                val det = detectors.optJSONObject(i) ?: continue
-                val resList = det.optJSONArray("resolutionList")
-                if (resList != null && resList.length() > 0) {
-                    for (j in 0 until resList.length()) {
-                        parseDetectorItem(resList.optJSONObject(j))?.let { add(it) }
-                    }
-                    continue
-                }
-                // No resolution list — a single downloadUrl entry.
-                val downloadUrl = det.optString("downloadUrl", "").orEmpty()
-                if (downloadUrl.isEmpty()) continue
-                val source = det.optString("resourceLink", "").orEmpty()
-                add(
-                    MovieStream(
-                        url = downloadUrl,
-                        resolution = resolutionFromSourceLink(source),
-                        codec = det.optString("codecName", ""),
-                        sizeBytes = longValue(det, "firstSize"),
-                        headers = mapOf("User-Agent" to USER_AGENT),
-                    ),
-                )
-            }
-        }
+        for (stream in movieDetectorStreams(details.detectors)) add(stream)
         // 2 + 3 in parallel — play-info/v2 and the resource list are
         // independent; sequentially they cost 2x one call's latency.
         // Keep the play-info ID even when a detector provides the same video URL.
@@ -423,7 +398,7 @@ internal class MovieBox(context: Context) {
         val resourceStreams = awaitFutureOrNull(resourceFuture).orEmpty()
         for (stream in playInfoStreams) add(stream)
         for (stream in resourceStreams) add(stream)
-        if (found.isEmpty()) throw IOException("Is movie ke liye koi playable link nahi mila.")
+        if (found.isEmpty()) return emptyList()
         val runtime = details.durationSec
         val matched = if (runtime > 0) {
             found.filter { it.durationSec <= 0 || (it.durationSec * 2 >= runtime && it.durationSec * 2 <= runtime * 3) }
@@ -478,7 +453,7 @@ internal class MovieBox(context: Context) {
                 for (i in 0 until items.length()) {
                     val item = items.optJSONObject(i) ?: continue
                     if (longValue(item, "se") != 0L || longValue(item, "ep") != 0L) continue
-                    val parsed = parseResourceItem(item)
+                    val parsed = parseDetectorItem(item)
                     if (parsed != null) {
                         out += parsed
                         continue
@@ -641,19 +616,35 @@ internal class MovieBox(context: Context) {
             }
         }
 
+    internal fun movieDetectorStreams(detectors: JSONArray?): List<MovieStream> = buildList {
+        if (detectors == null) return@buildList
+        for (i in 0 until detectors.length()) {
+            val row = detectors.optJSONObject(i) ?: continue
+            if (longValue(row, "se") != 0L || longValue(row, "ep") != 0L ||
+                isCamTitle(row.optString("title") + " " + row.optString("fileName"))) continue
+            val versions = row.optJSONArray("resolutionList")
+            if (versions != null) for (j in 0 until versions.length()) {
+                parseDetectorItem(versions.optJSONObject(j))?.let { add(it) }
+            }
+            parseDetectorItem(row)?.let { add(it) }
+        }
+    }
+
     private fun parseDetectorItem(item: JSONObject?): MovieStream? {
         if (item == null) return null
         // Movies are se 0 / ep 0; skip anything else.
         if (longValue(item, "se") != 0L || longValue(item, "ep") != 0L) return null
-        val url = item.optString("resourceLink", item.optString("url", "")).orEmpty()
-        if (url.isEmpty() || isDeprecationNoticeUrl(url)) return null
-        val title = item.optString("title", item.optString("fileName", "")).orEmpty()
+        val url = sequenceOf("downloadUrl", "url", "resourceLink").map { item.optString(it).trim() }
+            .firstOrNull { (it.startsWith("https://") || it.startsWith("http://")) && !isDeprecationNoticeUrl(it) }
+            ?: return null
+        val title = item.optString("title") + " " + item.optString("fileName")
         if (isCamTitle(title)) return null
         return MovieStream(
             url = url,
-            resolution = longValue(item, "resolution").toInt(),
+            resolution = longValue(item, "resolution").toInt().takeIf { it > 0 }
+                ?: resolutionFromSourceLink(item.optString("resourceLink")),
             codec = item.optString("codecName", item.optString("codec", "")),
-            sizeBytes = longValue(item, "size"),
+            sizeBytes = longValue(item, "size").takeIf { it > 0 } ?: longValue(item, "firstSize"),
             durationSec = longValue(item, "duration"),
             headers = mapOf("User-Agent" to USER_AGENT),
         )

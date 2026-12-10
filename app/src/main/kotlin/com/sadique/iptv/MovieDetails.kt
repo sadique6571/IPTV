@@ -126,7 +126,7 @@ internal fun MainActivity.resumeMovie(entry: MovieStore.ContinueEntry, fullscree
     imports.execute {
         try {
             val seasonsFuture = if (entry.isSeries) movieBox.seasonsAsync(entry.subjectId) else null
-            val details = movieBox.details(entry.subjectId)
+            val details = movieBox.details(entry.subjectId, refresh = !entry.isSeries)
             val streams = if (entry.isSeries) {
                 movieBox.episodeStreams(details, entry.season, entry.episode)
             } else {
@@ -463,7 +463,7 @@ internal fun MainActivity.markChipByTag(row: ViewGroup, tag: Any?) {
 }
 
 
-internal fun MainActivity.loadMovieStreams() {
+internal fun MainActivity.loadMovieStreams(refresh: Boolean = false) {
     val subjectId = selectedDubId ?: return
     // A series picks streams per episode, not per title — a dub switch
     // reloads that dub's seasons instead.
@@ -479,20 +479,21 @@ internal fun MainActivity.loadMovieStreams() {
         try {
             // A dub is a different subject with its own files — reuse the
             // details we already have when the original is selected.
-            val details = currentMovieDetails?.takeIf { it.movie.subjectId == subjectId }
-                ?: movieBox.details(subjectId)
+            val details = currentMovieDetails?.takeIf { !refresh && it.movie.subjectId == subjectId }
+                ?: movieBox.details(subjectId, refresh = refresh)
             val streams = movieBox.streams(details)
             runOnUiThread {
                 if (isDestroyed || request != movieStreamsRequest) return@runOnUiThread
+                if (currentMovieDetails?.movie?.subjectId == subjectId) currentMovieDetails = details
                 currentPlayTitle = details.movie.title
                 showMovieStreams(streams, "Is movie ka playable link nahi mila.") {
-                    loadMovieStreams()
+                    loadMovieStreams(refresh = true)
                 }
             }
         } catch (_: IOException) {
             runOnUiThread {
                 if (isDestroyed || request != movieStreamsRequest) return@runOnUiThread
-                setMovieDetailsAction("Movie stream load nahi ho saki.") { loadMovieStreams() }
+                setMovieDetailsAction("Movie stream load nahi ho saki.") { loadMovieStreams(refresh = true) }
             }
         }
     }
