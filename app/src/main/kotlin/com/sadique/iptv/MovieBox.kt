@@ -391,25 +391,31 @@ internal class MovieBox(context: Context) {
         }
         // 1. resourceDetectors — the real signed mp4 files (primary source).
         for (stream in movieDetectorStreams(details.detectors, movieFileReferer(details))) add(stream)
-        // 2 + 3 in parallel — play-info/v2 and the resource list are
-        // independent; sequentially they cost 2x one call's latency.
-        // Keep the play-info ID even when a detector provides the same video URL.
+        // 2 + 3 + 4 in parallel — play-info/v2, the resource list and
+        // the H5 play endpoint are independent; sequentially they cost
+        // 3x one call's latency. Keep the play-info ID even when a
+        // detector provides the same video URL.
         val playInfoFuture = movieBoxFetchPool.submit(Callable<List<MovieStream>> { collectPlayInfoStreams(details) })
         val resourceFuture = movieBoxFetchPool.submit(Callable<List<MovieStream>> { collectResourceStreams(details) })
+        // H5 play endpoint (the web player's resolver) as a real
+        // fallback, exactly like series — v2.0.62: it used to run only
+        // when every mobile source failed, but Drishyam's mobile
+        // files all fail while still being listed, so H5 never got a
+        // chance and every retry was exhausted. Now its files are
+        // merged as alternates, so the player falls through to them
+        // when the mobile files fail. Runs in parallel, so it adds no
+        // latency; a failure returns an empty list.
+        val h5Future = if (details.detailPath.isNotBlank()) {
+            movieBoxFetchPool.submit(Callable<List<MovieStream>> { h5PlayStreams(details.movie.subjectId, 0, 0, details.detailPath) })
+        } else {
+            null
+        }
         val playInfoStreams = awaitFutureOrNull(playInfoFuture).orEmpty()
         val resourceStreams = awaitFutureOrNull(resourceFuture).orEmpty()
+        val h5Streams = h5Future?.let { awaitFutureOrNull(it) }.orEmpty()
         for (stream in playInfoStreams) add(stream)
         for (stream in resourceStreams) add(stream)
-        // 4. H5 play endpoint (the web player's resolver) as a last resort,
-        // exactly like series: the mobile sources return only the notice
-        // clip for some titles, while the H5 endpoint returns the real
-        // files. Only runs when every mobile source failed, so it can only
-        // turn the empty result below into a playable stream.
-        if (found.isEmpty() && details.detailPath.isNotBlank()) {
-            for (stream in h5PlayStreams(details.movie.subjectId, 0, 0, details.detailPath)) {
-                add(stream)
-            }
-        }
+        for (stream in h5Streams) add(stream)
         if (found.isEmpty()) return emptyList()
         val runtime = details.durationSec
         val matched = if (runtime > 0) {
@@ -434,6 +440,10 @@ internal class MovieBox(context: Context) {
      * it with the other sources, as the old inline block did. */
     private fun collectPlayInfoStreams(details: Details): List<MovieStream> {
         val out = mutableListOf<MovieStream>()
+        // Detail-page Referer for the file requests (v2.0.62): the
+        // hardcoded STREAM_REFERER was refused for Drishyam, so every
+        // play-info file failed and the movie never played.
+        val referer = movieFileReferer(details)
         try {
             val playInfo = request(
                 "GET",
@@ -444,7 +454,7 @@ internal class MovieBox(context: Context) {
             if (playStreams != null) {
                 val displayRes = playInfo.optString("displayResolutions", "")
                 for (i in 0 until playStreams.length()) {
-                    parsePlayInfoStream(playStreams.optJSONObject(i), displayRes)?.let { out += it }
+                    parsePlayInfoStream(playStreams.optJSONObject(i), displayRes, referer)?.let { out += it }
                 }
             }
         } catch (_: IOException) {
@@ -695,7 +705,7 @@ internal class MovieBox(context: Context) {
         )
     }
 
-    internal fun parsePlayInfoStream(stream: JSONObject?, displayResolutions: String): MovieStream? {
+    internal fun parsePlayInfoStream(stream: JSONObject?, displayResolutions: String, referer: String? = null): MovieStream? {
         if (stream == null) return null
         val signCookie = stream.optString("signCookie", "").orEmpty()
         val streamUrl = stream.optString("url", "").orEmpty()
@@ -708,7 +718,12 @@ internal class MovieBox(context: Context) {
         val resolutions = stream.optString("resolutions", displayResolutions).orEmpty()
             .split(",").mapNotNull { it.trim().toIntOrNull() }.filter { it > 0 }
         val maxRes = resolutions.maxOrNull() ?: 1080
-        val headers = mutableMapOf("Referer" to STREAM_REFERER, "User-Agent" to USER_AGENT)
+        // The file CDN refuses bare requests: send the detail-page
+        // Referer when the caller has one (movies, v2.0.62 — the
+        // hardcoded STREAM_REFERER was refused for Drishyam and the
+        // movie never played). Series pass nothing and keep the old
+        // STREAM_REFERER, which already works for them.
+        val headers = mutableMapOf("Referer" to (referer ?: STREAM_REFERER), "User-Agent" to USER_AGENT)
         if (signCookie.isNotEmpty()) {
             val cleanCookie = signCookie.trimEnd(';').split(';')
                 .map { it.trim() }.filter { it.isNotEmpty() }.joinToString("; ")
