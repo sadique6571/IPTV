@@ -12,6 +12,20 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class CatalogMovieLookupTest {
+    @Test fun movieFilesUseValidParentAndQualityUrlsAndSkipEpisodes() {
+        val rows = org.json.JSONArray("""[
+            {"resolutionList":[{"downloadUrl":"https://example.org/720.mp4","resolution":720}]},
+            {"downloadUrl":"https://example.org/1080.mp4","resolution":1080,
+             "resolutionList":[{"url":"https://example.org/notice.mp4"}]},
+            {"downloadUrl":"https://example.org/notice.mp4","url":"https://example.org/movie.mp4"},
+            {"resourceLink":"magnet:invalid"},
+            {"se":1,"ep":2,"resolutionList":[{"url":"https://example.org/episode.mp4"}]}
+        ]""")
+        val box = MovieBox(RuntimeEnvironment.getApplication())
+        assertEquals(listOf("https://example.org/720.mp4", "https://example.org/1080.mp4",
+            "https://example.org/movie.mp4"), box.movieDetectorStreams(rows).map { it.url })
+    }
+
     @Test fun drishyamCardOpensTheHindiConclusionEdition() {
         val catalog = RuntimeEnvironment.getApplication().assets.open("discovery/provider-catalog.json")
             .bufferedReader().use { JSONObject(it.readText()) }
