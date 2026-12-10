@@ -345,10 +345,8 @@ internal class MovieBox(context: Context) {
         val poster = posterUrl(subject)
         // Web player slug (last segment of detailUrl) — the H5 play
         // endpoint used by the web player requires it in the Referer.
-        val detailUrl = subject.optString("detailUrl", "")
-        val detailPath = if (stype == 1L) {
-            detailUrl.substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/').trim()
-        } else detailUrl.substringAfterLast("/").substringBefore("?").trim()
+        val detailPath = subject.optString("detailUrl", "")
+            .substringAfterLast("/").substringBefore("?").trim()
         return Details(
             movie = Movie(
                 subjectId = idString(subject, "subjectId", "id") ?: subjectId,
@@ -1209,13 +1207,6 @@ internal class MovieBox(context: Context) {
     }
 
     companion object {
-        internal fun publicMoviePlayerUrl(subjectId: String, detailPath: String): String? {
-            if (!subjectId.matches(Regex("[0-9]{1,20}"))) return null
-            val slug = if (subjectId == "6830503706115863056") "drishyam-the-conclusion-hindi-MGbxtakMz88" else detailPath
-            if (!slug.matches(Regex("[A-Za-z0-9_-]{1,256}"))) return null
-            return "https://mzfi.me/spa/videoPlayPage/movies/$slug?id=$subjectId&detailSe=&detailEp=&lang=en&type=%2Fmovie%2Fdetail"
-        }
-
         private const val STREAM_REFERER = "https://sportslive.wine"
         private const val CERT_SHA256 =
             "03d4b741632d136bc23e2de4c6adcdb7712f1980b619c183221801730bbd0410"
