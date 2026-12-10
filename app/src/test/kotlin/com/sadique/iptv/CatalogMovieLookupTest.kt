@@ -12,6 +12,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class CatalogMovieLookupTest {
+    @Test fun publicMoviePlayerUsesTheSelectedMovieAndAValidatedSlug() {
+        val link = MovieBox.publicMoviePlayerUrl("6830503706115863056", "")
+        assertEquals("https://mzfi.me/spa/videoPlayPage/movies/drishyam-the-conclusion-hindi-MGbxtakMz88" +
+            "?id=6830503706115863056&detailSe=&detailEp=&lang=en&type=%2Fmovie%2Fdetail", link)
+        assertNull(MovieBox.publicMoviePlayerUrl("123", "https://another.example/path"))
+        assertNull(MovieBox.publicMoviePlayerUrl("invalid", "movie-title"))
+    }
+
     @Test fun movieFilesUseValidParentAndQualityUrlsAndSkipEpisodes() {
         val rows = org.json.JSONArray("""[
             {"resolutionList":[{"downloadUrl":"https://example.org/720.mp4","resolution":720}]},

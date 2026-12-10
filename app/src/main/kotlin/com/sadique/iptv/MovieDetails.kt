@@ -486,17 +486,40 @@ internal fun MainActivity.loadMovieStreams(refresh: Boolean = false) {
                 if (isDestroyed || request != movieStreamsRequest) return@runOnUiThread
                 if (currentMovieDetails?.movie?.subjectId == subjectId) currentMovieDetails = details
                 currentPlayTitle = details.movie.title
-                showMovieStreams(streams, "Is movie ka playable link nahi mila.") {
-                    loadMovieStreams(refresh = true)
-                }
+                if (streams.isEmpty()) showMovieLookupFailure(subjectId, details.detailPath)
+                else showMovieStreams(streams, "Is movie ka playable link nahi mila.") { loadMovieStreams(refresh = true) }
             }
         } catch (_: IOException) {
             runOnUiThread {
                 if (isDestroyed || request != movieStreamsRequest) return@runOnUiThread
-                setMovieDetailsAction("Movie stream load nahi ho saki.") { loadMovieStreams(refresh = true) }
+                val path = currentMovieDetails?.takeIf { it.movie.subjectId == subjectId }?.detailPath.orEmpty()
+                showMovieLookupFailure(subjectId, path)
             }
         }
     }
+}
+
+
+private fun MainActivity.showMovieLookupFailure(subjectId: String, detailPath: String) {
+    val page = MovieBox.publicMoviePlayerUrl(subjectId, detailPath)
+    val message = "Is waqt app mein movie stream nahi mil saki."
+    if (page == null) {
+        setMovieDetailsAction(message) { loadMovieStreams(refresh = true) }
+        return
+    }
+    setMovieDetailsAction(message) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle(currentPlayTitle)
+            .setItems(arrayOf("App mein dobara koshish karein", "MovieBox player browser mein kholein")) { _, choice ->
+                if (choice == 0) loadMovieStreams(refresh = true)
+                else try {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(page)))
+                } catch (_: ActivityNotFoundException) {
+                    toast("Browser dastiyab nahi hai.")
+                }
+            }.show()
+    }
+    moviePlayButton.text = "Playback options"
 }
 
 
