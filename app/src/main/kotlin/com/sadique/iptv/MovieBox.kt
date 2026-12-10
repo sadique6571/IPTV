@@ -374,7 +374,10 @@ internal class MovieBox(context: Context) {
     /**
      * Resolves playable streams for a movie, best first: resourceDetectors
      * (real signed mp4s) → play-info/v2 (DASH or direct) → resource list
-     * with placeholder recovery. Entries whose length wildly mismatches the
+     * with placeholder recovery → H5 play endpoint (the web player's
+     * resolver, exactly like series step 5). Movie file requests carry
+     * the detail-page Referer, like series — the file CDN refuses
+     * requests without one. Entries whose length wildly mismatches the
      * known runtime are dropped when better options exist.
      */
     fun streams(details: Details): List<MovieStream> {
@@ -387,17 +390,26 @@ internal class MovieBox(context: Context) {
             found += stream
         }
         // 1. resourceDetectors — the real signed mp4 files (primary source).
-        for (stream in movieDetectorStreams(details.detectors)) add(stream)
+        for (stream in movieDetectorStreams(details.detectors, movieFileReferer(details))) add(stream)
         // 2 + 3 in parallel — play-info/v2 and the resource list are
         // independent; sequentially they cost 2x one call's latency.
         // Keep the play-info ID even when a detector provides the same video URL.
         val playInfoFuture = movieBoxFetchPool.submit(Callable<List<MovieStream>> { collectPlayInfoStreams(details) })
         val resourceFuture = movieBoxFetchPool.submit(Callable<List<MovieStream>> { collectResourceStreams(details) })
         val playInfoStreams = awaitFutureOrNull(playInfoFuture).orEmpty()
-        val lookup = captionLookupFor(playInfoStreams, details)
         val resourceStreams = awaitFutureOrNull(resourceFuture).orEmpty()
         for (stream in playInfoStreams) add(stream)
         for (stream in resourceStreams) add(stream)
+        // 4. H5 play endpoint (the web player's resolver) as a last resort,
+        // exactly like series: the mobile sources return only the notice
+        // clip for some titles, while the H5 endpoint returns the real
+        // files. Only runs when every mobile source failed, so it can only
+        // turn the empty result below into a playable stream.
+        if (found.isEmpty() && details.detailPath.isNotBlank()) {
+            for (stream in h5PlayStreams(details.movie.subjectId, 0, 0, details.detailPath)) {
+                add(stream)
+            }
+        }
         if (found.isEmpty()) return emptyList()
         val runtime = details.durationSec
         val matched = if (runtime > 0) {
@@ -406,6 +418,9 @@ internal class MovieBox(context: Context) {
             found
         }
         val usable = if (matched.isNotEmpty()) matched else found
+        // Caption lookup from any resolved stream with a play id
+        // (play-info or H5) — detectors carry no id, so they are skipped.
+        val lookup = captionLookupFor(found, details)
         val captioned = usable.map { it.copy(captionLookup = lookup) }
         return captioned.sortedWith(
             compareByDescending<MovieStream> { it.resolution }
@@ -442,6 +457,7 @@ internal class MovieBox(context: Context) {
      * Best-effort, as above. */
     private fun collectResourceStreams(details: Details): List<MovieStream> {
         val out = mutableListOf<MovieStream>()
+        val referer = movieFileReferer(details)
         try {
             val resData = request(
                 "GET",
@@ -453,7 +469,7 @@ internal class MovieBox(context: Context) {
                 for (i in 0 until items.length()) {
                     val item = items.optJSONObject(i) ?: continue
                     if (longValue(item, "se") != 0L || longValue(item, "ep") != 0L) continue
-                    val parsed = parseDetectorItem(item)
+                    val parsed = parseDetectorItem(item, referer)
                     if (parsed != null) {
                         out += parsed
                         continue
@@ -469,6 +485,7 @@ internal class MovieBox(context: Context) {
                         longValue(item, "resolution").toInt(),
                         item.optString("codecName", item.optString("codec", "")),
                         longValue(item, "size"),
+                        referer = referer,
                     )?.let { out += it }
                 }
             }
@@ -616,7 +633,20 @@ internal class MovieBox(context: Context) {
             }
         }
 
-    internal fun movieDetectorStreams(detectors: JSONArray?): List<MovieStream> = buildList {
+    /** Referer for movie file requests: the detail page, exactly like
+     * series — the file CDN refuses requests without one. Null when the
+     * title has no detail slug (headers then stay User-Agent only). */
+    private fun movieFileReferer(details: Details): String? =
+        if (details.detailPath.isBlank()) null
+        else detailPageUrl(details.movie.subjectId, details.detailPath)
+
+    /** File-request headers: User-Agent always, plus the detail-page
+     * Referer when we have one (the file CDN refuses bare requests). */
+    private fun fileHeaders(referer: String?): Map<String, String> =
+        if (referer.isNullOrBlank()) mapOf("User-Agent" to USER_AGENT)
+        else mapOf("User-Agent" to USER_AGENT, "Referer" to referer)
+
+    internal fun movieDetectorStreams(detectors: JSONArray?, referer: String? = null): List<MovieStream> = buildList {
         if (detectors == null) return@buildList
         for (i in 0 until detectors.length()) {
             val row = detectors.optJSONObject(i) ?: continue
@@ -624,13 +654,13 @@ internal class MovieBox(context: Context) {
                 isCamTitle(row.optString("title") + " " + row.optString("fileName"))) continue
             val versions = row.optJSONArray("resolutionList")
             if (versions != null) for (j in 0 until versions.length()) {
-                parseDetectorItem(versions.optJSONObject(j))?.let { add(it) }
+                parseDetectorItem(versions.optJSONObject(j), referer)?.let { add(it) }
             }
-            parseDetectorItem(row)?.let { add(it) }
+            parseDetectorItem(row, referer)?.let { add(it) }
         }
     }
 
-    private fun parseDetectorItem(item: JSONObject?): MovieStream? {
+    private fun parseDetectorItem(item: JSONObject?, referer: String? = null): MovieStream? {
         if (item == null) return null
         // Movies are se 0 / ep 0; skip anything else.
         if (longValue(item, "se") != 0L || longValue(item, "ep") != 0L) return null
@@ -646,11 +676,11 @@ internal class MovieBox(context: Context) {
             codec = item.optString("codecName", item.optString("codec", "")),
             sizeBytes = longValue(item, "size").takeIf { it > 0 } ?: longValue(item, "firstSize"),
             durationSec = longValue(item, "duration"),
-            headers = mapOf("User-Agent" to USER_AGENT),
+            headers = fileHeaders(referer),
         )
     }
 
-    internal fun parseResourceItem(item: JSONObject): MovieStream? {
+    internal fun parseResourceItem(item: JSONObject, referer: String? = null): MovieStream? {
         val url = item.optString("resourceLink", item.optString("url", "")).orEmpty()
         if (url.isEmpty() || isDeprecationNoticeUrl(url)) return null
         val title = item.optString("fileName", item.optString("title", "")).orEmpty()
@@ -661,7 +691,7 @@ internal class MovieBox(context: Context) {
             codec = item.optString("codecName", item.optString("codec", "")),
             sizeBytes = longValue(item, "size"),
             durationSec = longValue(item, "duration"),
-            headers = mapOf("User-Agent" to USER_AGENT),
+            headers = fileHeaders(referer),
         )
     }
 
@@ -705,6 +735,7 @@ internal class MovieBox(context: Context) {
         origSize: Long,
         season: Int = 0,
         episode: Int = 0,
+        referer: String? = null,
     ): MovieStream? {
         val query = listOf(
             "subjectId" to subjectId,
@@ -741,7 +772,7 @@ internal class MovieBox(context: Context) {
                 codec = item.optString("codecName", item.optString("codec", origCodec)),
                 sizeBytes = longValue(item, "size").takeIf { it > 0 } ?: origSize,
                 durationSec = longValue(item, "duration"),
-                headers = mapOf("User-Agent" to USER_AGENT),
+                headers = fileHeaders(referer),
             )
         }
         return null

@@ -475,7 +475,7 @@ private fun seriesFileReferer(subjectId: String, detailPath: String): String =
  * detailPath slug, otherwise the endpoint returns no streams.
  * Returns an empty list on any failure; never throws.
  */
-private fun MovieBox.h5PlayStreams(
+internal fun MovieBox.h5PlayStreams(
     subjectId: String,
     season: Int,
     episode: Int,
