@@ -16,8 +16,7 @@ internal fun MainActivity.moveLiveFocus(event: KeyEvent): Boolean {
         return true
     }
     val headers = listOf(backToTvButton, moviesHeaderButton, headerMore, headerClose)
-    val controls = listOf(playPauseButton, seekBackButton, seekForwardButton, seekBar,
-        moviePrevButton, movieNextButton, movieCCButton, movieQualityButton, goLiveButton, fullscreenButton)
+    val controls = listOf(moviePrevButton, seekBackButton, playPauseButton, seekForwardButton, movieNextButton, movieCCButton, movieQualityButton, goLiveButton, fullscreenButton)
         .filter { it.isShown && it.isEnabled }
     val recovery = liveRecoveryActions?.getChildAt(0)
     fun move(view: View?) = view?.takeIf { it.isShown && it.isEnabled }?.requestFocus() == true
@@ -46,7 +45,10 @@ internal fun MainActivity.moveLiveFocus(event: KeyEvent): Boolean {
                 if (focus === channelSearchInput && channelSearchInput.selectionEnd >= channelSearchInput.length()) return move(categoryButton)
                 if (focus === categoryButton) return move(recovery) || move(favButton) || move(controls.firstOrNull())
             }
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (focus === categoryButton) return move(channelSearchInput)
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                if (focus === categoryButton) return move(channelSearchInput)
+                if (focus === channelSearchInput && channelSearchInput.selectionStart == 0) return move(recovery) || move(playPauseButton)
+            }
         }
         return false
     }
@@ -55,12 +57,9 @@ internal fun MainActivity.moveLiveFocus(event: KeyEvent): Boolean {
     val index = list.indexOfChild(row)
     if (index in currentMatches.indices) {
         when (key) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> return move(row)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (heart) move(recovery ?: controls.firstOrNull() ?: favButton)
-                else move(row?.findViewWithTag<View>("favorite"))
-                return true
-            }
+            KeyEvent.KEYCODE_DPAD_LEFT -> return if (heart) move(row) else
+                move(recovery) || move(playPauseButton) || move(controls.lastOrNull()) || move(favButton)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> return if (heart) true else move(row?.findViewWithTag<View>("favorite"))
             else -> {
                 val next = index + if (key == KeyEvent.KEYCODE_DPAD_UP) -1 else 1
                 if (next < 0) return move(if (clear.isShown) clear else channelSearchInput)
@@ -71,20 +70,23 @@ internal fun MainActivity.moveLiveFocus(event: KeyEvent): Boolean {
             }
         }
     }
+    if (focus === seekBar) return when (key) {
+        KeyEvent.KEYCODE_DPAD_UP -> move(favButton) || move(headerMore)
+        KeyEvent.KEYCODE_DPAD_DOWN -> move(playPauseButton)
+        else -> false
+    }
     val button = controls.indexOf(focus)
     if (button < 0 && focus !== favButton) return false
     when (key) {
-        KeyEvent.KEYCODE_DPAD_LEFT -> {
-            if (button <= 0) {
-                if (browseHidden) return move(backToTvButton)
-                returnToChannelList()
-                return true
-            }
-            return adjacent(controls, button, -1)
+        KeyEvent.KEYCODE_DPAD_LEFT -> return if (button > 0) adjacent(controls, button, -1) else true
+        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+            if (button >= 0 && button < controls.lastIndex) return adjacent(controls, button, 1)
+            if (browseHidden) return move(backToTvButton)
+            returnToChannelList()
+            return true
         }
-        KeyEvent.KEYCODE_DPAD_RIGHT -> return if (button >= 0) adjacent(controls, button, 1) else true
         KeyEvent.KEYCODE_DPAD_UP -> return if (focus === favButton) move(headerMore)
-            else move(favButton) || move(headerMore)
+            else move(seekBar) || move(favButton) || move(headerMore)
         KeyEvent.KEYCODE_DPAD_DOWN -> return if (focus === favButton) move(controls.firstOrNull()) else true
     }
     return false

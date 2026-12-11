@@ -22,7 +22,8 @@ private class PosterColumns(val width: Int, minWidth: Int, val gap: Int) {
 }
 
 private fun MainActivity.posterColumns(width: Int) =
-    PosterColumns(width, dp(POSTER_WIDTH_DP + POSTER_PADDING_DP * 2), dp(POSTER_GAP_DP))
+    PosterColumns(width, if (!isTv && !isLandscape) (width - dp(POSTER_GAP_DP)) / 2
+        else dp(POSTER_WIDTH_DP + POSTER_PADDING_DP * 2), dp(POSTER_GAP_DP))
 
 internal fun MainActivity.posterScroller(row: LinearLayout): HorizontalScrollView {
     val scroller = object : HorizontalScrollView(this) {

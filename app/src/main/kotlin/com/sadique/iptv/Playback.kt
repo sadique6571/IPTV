@@ -291,13 +291,9 @@ internal fun MainActivity.applyControlVisibility() {
     movieQualityButton.visibility = if ((movie || live) && videoOptions.isNotEmpty() ||
         movieQualities || playerController?.isTimeShifting == true
     ) View.VISIBLE else View.GONE
-    movieQualityButton.text = "Quality"
     movieQualityButton.contentDescription = "Quality"
     goLiveButton.visibility = if (live) View.VISIBLE else View.GONE
     goLiveButton.text = if (playerController?.isTimeShifting == true) "Go Live" else "LIVE"
-    compactOptions.visibility = if ((0 until compactOptions.childCount).any {
-        compactOptions.getChildAt(it).visibility == View.VISIBLE
-    }) View.VISIBLE else View.GONE
     topBar.visibility = if ((movie || channel) && visible || moviesOpen) View.VISIBLE else View.GONE
     topBackButton.visibility = if (movie && fullScreen) View.VISIBLE else View.GONE
     topTitleLabel.text = if (movie) topBarTitle() else selected?.name ?: if (moviesOpen) {
@@ -310,8 +306,8 @@ internal fun MainActivity.applyControlVisibility() {
     playerController?.setSubtitleControlsVisible(visible && (movie || live) && overlayBar.parent === screen)
 
     val buttons = listOf(
-        playPauseButton, movieStopButton, seekBackButton, seekForwardButton,
-        moviePrevButton, movieNextButton, movieAudioButton, movieCCButton,
+        moviePrevButton, seekBackButton, playPauseButton, seekForwardButton, movieNextButton,
+        movieStopButton, movieAudioButton, movieCCButton,
         movieQualityButton, goLiveButton, fullscreenButton,
     ).filter { it.visibility == View.VISIBLE }
     for ((index, button) in buttons.withIndex()) {

@@ -390,8 +390,8 @@ internal fun MainActivity.channelRow(channel: Channel): View {
         setPadding(dp(if (isTv) 8 else 16), dp(if (isTv) 3 else 8), dp(if (isTv) 8 else 16), dp(if (isTv) 3 else 8))
         tag = channel.key
         contentDescription = listOf(channel.name, channel.group).filter { it.isNotBlank() }.joinToString(", ")
-        background = rowBackground(false)
-        elevation = dp(3).toFloat()
+        background = rowBackground(isPlaying)
+        elevation = 0f
         setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
         setOnClickListener { play(channel) }
         setOnLongClickListener {
@@ -402,7 +402,7 @@ internal fun MainActivity.channelRow(channel: Channel): View {
         // controls (play/pause, volume, fullscreen) — the target is
         // the first overlay control that is actually visible, and
         // applyControlVisibility re-syncs it on every playback change.
-        nextFocusRightId = firstOverlayControlId()
+        if (isTv) nextFocusLeftId = firstOverlayControlId() else nextFocusRightId = firstOverlayControlId()
     }
     val tileSize = dp(if (isTv) 34 else 44)
     val tileView = FrameLayout(this)
@@ -410,7 +410,7 @@ internal fun MainActivity.channelRow(channel: Channel): View {
     // as a round icon, like the approved TV mockup.
     tileView.outlineProvider = object : ViewOutlineProvider() {
         override fun getOutline(view: View, outline: Outline) {
-            outline.setOval(0, 0, view.width, view.height)
+            outline.setRoundRect(0, 0, view.width, view.height, dp(6).toFloat())
         }
     }
     tileView.clipToOutline = true
@@ -581,7 +581,8 @@ internal fun MainActivity.toggleFavoriteFor(channel: Channel) {
 internal fun MainActivity.syncRowFocusTargets() {
     val target = firstOverlayControlId()
     for (i in 0 until list.childCount) {
-        list.getChildAt(i)?.nextFocusRightId = target
+        val row = list.getChildAt(i)
+        if (isTv) row.nextFocusLeftId = target else row.nextFocusRightId = target
     }
 }
 
@@ -617,9 +618,11 @@ internal fun MainActivity.markPlayingRow() {
     next?.findViewWithTag<TextView>("eq")?.let { updatePlayingBadge(it) }
     if (highlightedRow === next) return
     highlightedRow?.apply {
+        background = rowBackground(false)
         findViewWithTag<View>("eq")?.visibility = View.GONE
     }
     next?.apply {
+        background = rowBackground(true)
         findViewWithTag<View>("eq")?.visibility = View.VISIBLE
     }
     highlightedRow = next

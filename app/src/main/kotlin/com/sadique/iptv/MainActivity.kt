@@ -94,12 +94,6 @@ class MainActivity : Activity() {
     // movie is not live — and shown again for channels.
     internal lateinit var metaLiveBadge: TextView
     internal lateinit var overlayBar: LinearLayout
-    // Mini-player two-row bar (v2.0.24): the chips row the bar splits
-    // into in TV mini-player mode (seek row on top, chips below).
-    // Created with the bar; attached only in that mode.
-    private lateinit var chipsRow: LinearLayout
-    private var miniBarTwoRow: Boolean? = null
-    private var barStyledForFullscreen = false
     internal var liveRecoveryActions: LinearLayout? = null
     internal var switchingLiveBackup = false
     internal var touchingPlayerControl = false
@@ -124,9 +118,6 @@ class MainActivity : Activity() {
     internal lateinit var moviesHeaderButton: Button
     internal var categoryButton: Button? = null
     internal lateinit var goLiveButton: Button
-    private lateinit var compactControls: LinearLayout
-    private lateinit var compactTransport: LinearLayout
-    internal lateinit var compactOptions: LinearLayout
     internal lateinit var centerPlayButton: ImageButton
     internal var liveCaptions = false
     // Network speed + today's usage label (v2.0.44, header right end):
@@ -154,14 +145,15 @@ class MainActivity : Activity() {
     internal lateinit var favButton: Button
     // Movie quality switch inside the controls row (movies play
     // fullscreen, where the corner quality button is hidden).
-    internal lateinit var movieAudioButton: Button
+    internal lateinit var movieAudioButton: ImageButton
     internal var playingDubs: List<MovieBox.Dub> = emptyList()
     internal var audioRequest = 0
+    private lateinit var playerActions: PlayerActionStrip
     internal lateinit var movieQualityButton: Button
-    internal lateinit var movieCCButton: Button
-    internal lateinit var moviePrevButton: Button
-    internal lateinit var movieNextButton: Button
-    internal lateinit var movieStopButton: Button
+    internal lateinit var movieCCButton: ImageButton
+    internal lateinit var moviePrevButton: ImageButton
+    internal lateinit var movieNextButton: ImageButton
+    internal lateinit var movieStopButton: ImageButton
     internal val captionWorker = Executors.newSingleThreadExecutor()
     internal var captionTask: java.util.concurrent.Future<*>? = null
     internal var captionRequest = 0
@@ -169,7 +161,7 @@ class MainActivity : Activity() {
     internal var captionLookup: MovieBox.CaptionLookup? = null
     internal var currentSubtitle: MovieBox.Subtitle? = null
     internal var subtitlesEnabled = true
-    internal lateinit var remainingLabel: TextView
+    internal lateinit var durationLabel: TextView
     internal lateinit var seekRow: LinearLayout
     internal lateinit var seekBar: SeekBar
     internal lateinit var seekLabel: TextView
@@ -188,8 +180,8 @@ class MainActivity : Activity() {
     internal lateinit var topBar: LinearLayout
     internal lateinit var topBackButton: ImageButton
     internal lateinit var topTitleLabel: TextView
-    internal lateinit var seekBackButton: Button
-    internal lateinit var seekForwardButton: Button
+    internal lateinit var seekBackButton: ImageButton
+    internal lateinit var seekForwardButton: ImageButton
     internal lateinit var upNextCard: LinearLayout
     internal lateinit var upNextThumb: ImageView
     internal lateinit var upNextTitle: TextView
@@ -520,11 +512,11 @@ class MainActivity : Activity() {
         headerView = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = if (isTv) glassShape() else brightGlassShape()
+            background = brightGlassShape()
             setPadding(dp(10), dp(5), dp(8), dp(5))
         }
-        val narrowPhoneHeader = !isTv && resources.configuration.screenWidthDp in 1..389
-        val headerBar = if (narrowPhoneHeader) LinearLayout(this).apply {
+        val phoneHeader = !isTv
+        val headerBar = if (phoneHeader) LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             headerView.orientation = LinearLayout.VERTICAL
@@ -554,21 +546,16 @@ class MainActivity : Activity() {
             }
         }
         moviesHeaderButton.id = View.generateViewId()
-        if (isTv) {
-            for (tab in listOf(backToTvButton, moviesHeaderButton)) {
-                tab.isSingleLine = true
-                headerBar.addView(tab, LinearLayout.LayoutParams(-2, dp(42)).apply { marginStart = dp(6) })
-            }
-        } else {
-            for (tab in listOf(backToTvButton, moviesHeaderButton)) {
-                tab.contentDescription = tab.text
-                tab.text = ""
-                tab.minWidth = 0
-                tab.minimumWidth = 0
-                tab.compoundDrawablePadding = 0
-                tab.setPadding(dp(12), 0, dp(12), 0)
-                headerBar.addView(tab, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(7) })
-            }
+        val tabRow = if (phoneHeader) LinearLayout(this).also {
+            headerView.addView(it, LinearLayout.LayoutParams(-1, -2))
+        } else headerBar
+        for (tab in listOf(backToTvButton, moviesHeaderButton)) {
+            tab.isSingleLine = true
+            tab.setPadding(dp(10), 0, dp(10), 0)
+            val params = if (phoneHeader) LinearLayout.LayoutParams(0, dp(46), 1f)
+                else LinearLayout.LayoutParams(-2, dp(42))
+            params.marginEnd = dp(5)
+            tabRow.addView(tab, params)
         }
         backToTvButton.background = navItemBackground()
         moviesHeaderButton.background = navItemBackground()
@@ -576,13 +563,9 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL or Gravity.END
             maxLines = if (isTv) 1 else 2
         }
-        if (narrowPhoneHeader) {
-            headerBar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        } else {
-            headerBar.addView(networkLabel, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                marginStart = dp(6)
-            })
-        }
+        headerBar.addView(networkLabel, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            marginStart = dp(6)
+        })
         if (isTv) {
             headerBar.addView(label(UpdateChecker.installedVersionLabel(this), 13, textColor),
                 LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
@@ -605,13 +588,12 @@ class MainActivity : Activity() {
             contentDescription = "Close App"
             setOnClickListener { closeApp() }
         }, LinearLayout.LayoutParams(dp(44), dp(if (isTv) 44 else 48)).apply { marginStart = dp(4) })
-        if (narrowPhoneHeader) headerView.addView(networkLabel, LinearLayout.LayoutParams(-1, -2))
         rootView.addView(headerView, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         splitPane = LinearLayout(this).apply {
             orientation = if (sideBySide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         }
         rootView.addView(splitPane, LinearLayout.LayoutParams(-1, 0, 1f))
-        libraryPane = column().apply { background = if (isTv) glassShape() else brightGlassShape() }
+        libraryPane = column().apply { background = glassShape() }
         val left = column().also { channelLibrary = it }.apply {
             setPadding(dp(8), dp(8), dp(8), dp(6))
         }
@@ -800,46 +782,24 @@ class MainActivity : Activity() {
         ).apply {
             topMargin = dp(16)
         })
-        overlayBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            // Glassy (v2.0.17): neutral black glass pill — 60% black
-            // + white rim — so the video shows through the bar like
-            // it does through the subtitle box. The demo's glass is
-            // neutral, not the app's blue glassShape or the old flat
-            // navy fill, which both read as solid cards over video.
-            background = shape(0xe6121216.toInt(), 0x44ffffff.toInt(), strokeDp = 1)
-            // Demo match (v2.0.15): slimmer bar — the demo's bar is
-            // compact, so less padding leaves more room for the seek
-            // bar. TV gets the same slim bar now (was phone-only).
-            // v2.0.16: TV vertical padding 8dp — the demo's pill is
-            // ~120px tall on a 1920 frame (60dp), and the 40dp disc
-            // needs the extra breathing room to match it.
-            // v2.0.17: roomier bar — the demo's chips sit with clear
-            // space above and below inside the pill (chips ~40% of
-            // the bar height), so TV 10dp / phone 6dp vertical.
-            // v2.0.24: more side room — the play disc and the fullscreen
-            // chip sat flush against the bar's edges; 14dp TV / 10dp
-            // phone leaves a gap, and the seek bar (weight 1f) shortens
-            // a little to make it.
-            setPadding(dp(if (isTv) 14 else 10), dp(if (isTv) 10 else 9), dp(if (isTv) 14 else 10), dp(if (isTv) 10 else 9))
-            elevation = dp(6).toFloat()
+        overlayBar = column().apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x0011142e, 0xba101329.toInt(), 0xf20b0d20.toInt())).apply {
+                cornerRadius = dp(12).toFloat()
+            }
+            setPadding(dp(8), dp(2), dp(8), dp(3))
         }
-        // Mini-player two-row bar (v2.0.24): the chips row the bar
-        // splits into in TV mini-player mode. Created here, attached
-        // only by setMiniPlayerBar.
-        chipsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        fun control(icon: Int, title: String, action: (View) -> Unit) = ImageButton(this).apply {
+            id = View.generateViewId()
+            setImageResource(icon)
+            contentDescription = title
+            if (android.os.Build.VERSION.SDK_INT >= 26) tooltipText = title
+            val inset = dp(if (isTv) 10 else 12)
+            setPadding(inset, inset, inset, inset)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = rowChipBackground()
+            setOnClickListener(action)
         }
-        compactControls = column()
-        compactTransport = chipsRow
-        compactOptions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        compactControls.addView(compactTransport, LinearLayout.LayoutParams(-1, -2))
-        compactControls.addView(compactOptions, LinearLayout.LayoutParams(-1, -2))
         playPauseButton = overlayButton(R.drawable.ic_play) {
             togglePlayerPlayback()
         }
@@ -877,147 +837,17 @@ class MainActivity : Activity() {
                 showPlayerControls()
             }
         }
-        // Stop (v2.0.25): the player had no way to stop a movie at
-        // all — Back only stopped it from the Movies list top level.
-        // Stopping re-renders the list, so Continue Watching comes
-        // back right away. Styled like Prev/Next (frosted chip).
-        movieStopButton = Button(this).apply {
-            text = "Stop"
-            isAllCaps = false
-            contentDescription = "Stop movie"
-            id = View.generateViewId()
-            minimumWidth = 0
-            minimumHeight = 0
-            minWidth = 0
-            includeFontPadding = false
-            setPadding(dp(10), dp(if (isTv) 6 else 2), dp(10), dp(if (isTv) 6 else 2))
-            setTextColor(Color.WHITE)
-            setTypeface(null, Typeface.BOLD)
-            textSize = if (isTv) 10f else 10f
-            gravity = Gravity.CENTER
-            background = rowChipBackground()
-            visibility = View.GONE
-            setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
-            setOnClickListener {
-                stopCurrentPlayback()
-                if (moviesOpen) showMoviesList()
-            }
+        movieStopButton = control(R.drawable.ic_player_stop, "Stop movie") {
+            stopCurrentPlayback()
+            if (moviesOpen) showMoviesList()
         }
-        // Demo UI: plain "-10" / "+10" text (no box, like the demo),
-        // right after the play/pause disc.
-        seekBackButton = Button(this).apply {
-            text = "-10"
-            isAllCaps = false
-            contentDescription = "Back 10 seconds"
-            id = View.generateViewId()
-            minimumWidth = 0
-            minimumHeight = 0
-            // Demo match (v2.0.16, 1920x1080 TV): the demo's -10/+10
-            // sit ~55dp apart centre-to-centre; the old 6dp sides
-            // left them ~92dp apart. 3dp sides + 12sp + minWidth = 0
-            // (the Button theme's 64dp min-width was inflating them
-            // past their text + padding — same cause as the wide
-            // chips, see Prev/Next below).
-            minWidth = 0
-            setPadding(dp(6), dp(if (isTv) 6 else 4), dp(6), dp(if (isTv) 6 else 4))
-            setTextColor(Color.WHITE)
-            textSize = if (isTv) 12f else 12f
-            gravity = Gravity.CENTER
-            background = overlayButtonBackground(playerButtonRadiusDp)
-            visibility = View.GONE
-            setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
-            setOnClickListener { seekMovieBy(-10_000) }
+        seekBackButton = control(R.drawable.ic_player_back, "Back 10 seconds") { seekMovieBy(-10_000) }
+        seekForwardButton = control(R.drawable.ic_player_forward, "Forward 10 seconds") { seekMovieBy(10_000) }
+        moviePrevButton = control(R.drawable.ic_player_prev, "Previous") {
+            if (playingMovie != null) playAdjacentEpisode(-1) else stepChannel(-1)
         }
-        seekForwardButton = Button(this).apply {
-            text = "+10"
-            isAllCaps = false
-            contentDescription = "Forward 10 seconds"
-            id = View.generateViewId()
-            minimumWidth = 0
-            minimumHeight = 0
-            // Demo match (v2.0.16): tight plain text, like "-10" (3dp sides now).
-            minWidth = 0
-            setPadding(dp(6), dp(if (isTv) 6 else 4), dp(6), dp(if (isTv) 6 else 4))
-            setTextColor(Color.WHITE)
-            textSize = if (isTv) 12f else 12f
-            gravity = Gravity.CENTER
-            background = overlayButtonBackground(playerButtonRadiusDp)
-            visibility = View.GONE
-            setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
-            setOnClickListener { seekMovieBy(10_000) }
-        }
-        overlayBar.addView(playPauseButton, LinearLayout.LayoutParams(dp(if (isTv) 40 else 34), dp(if (isTv) 40 else 34)))
-        overlayBar.addView(movieStopButton, LinearLayout.LayoutParams(
-            -2, dp(if (isTv) 34 else 42),
-        ).apply {
-            marginStart = dp(2)
-            marginEnd = dp(2)
-        })
-        overlayBar.addView(seekBackButton, LinearLayout.LayoutParams(
-            -2, dp(if (isTv) 28 else 28),
-        ).apply {
-            marginStart = dp(1)
-            marginEnd = dp(1)
-        })
-        overlayBar.addView(seekForwardButton, LinearLayout.LayoutParams(
-            -2, dp(if (isTv) 28 else 28),
-        ).apply {
-            marginStart = dp(1)
-            marginEnd = dp(1)
-        })
-        // Previous / Next episode (series only — hidden otherwise, see
-        // updatePlayerControls). Demo UI: plain "Prev" / "Next" chips
-        // after the seek bar, not before it.
-        moviePrevButton = Button(this).apply {
-            text = "Prev"
-            isAllCaps = false
-            contentDescription = "Previous episode"
-            id = View.generateViewId()
-            minimumWidth = 0
-            minimumHeight = 0
-            // Demo match (v2.0.16, 1920x1080 TV): the demo's Prev chip
-            // is ~79px wide (~40dp) on a 1920 frame; the app's was
-            // ~182px. The cause was the Button theme's 64dp min-width:
-            // minimumWidth = 0 alone does not clear TextView's
-            // minWidth — Audio/CC got minWidth = 0 in v2.0.15 and
-            // their widths match the demo, Prev/Next/Quality never
-            // did. 6dp sides + 11sp + minWidth = 0 on TV now.
-            minWidth = 0
-            setPadding(dp(10), dp(if (isTv) 6 else 2), dp(10), dp(if (isTv) 6 else 2))
-            setTextColor(Color.WHITE)
-            setTypeface(null, Typeface.BOLD)
-            textSize = if (isTv) 10f else 10f
-            gravity = Gravity.CENTER
-            // v2.0.24: the text sat ~3.5px low in the 24dp chip (measured
-            // on the TV screenshot) — the Button's default font padding
-            // makes the line box taller than the glyphs. Off, the text
-            // centers on its real height.
-            includeFontPadding = false
-            background = rowChipBackground()
-            visibility = View.GONE
-            setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
-            setOnClickListener { if (playingMovie != null) playAdjacentEpisode(-1) else stepChannel(-1) }
-        }
-        movieNextButton = Button(this).apply {
-            text = "Next"
-            isAllCaps = false
-            contentDescription = "Next episode"
-            id = View.generateViewId()
-            minimumWidth = 0
-            minimumHeight = 0
-            // Demo match (v2.0.16): tighter chip, like Prev (TV: 6dp / 11sp / minWidth = 0 now).
-            minWidth = 0
-            setPadding(dp(10), dp(if (isTv) 6 else 2), dp(10), dp(if (isTv) 6 else 2))
-            setTextColor(Color.WHITE)
-            setTypeface(null, Typeface.BOLD)
-            textSize = if (isTv) 10f else 10f
-            gravity = Gravity.CENTER
-            // v2.0.24: same off-center text as Prev (see above).
-            includeFontPadding = false
-            background = rowChipBackground()
-            visibility = View.GONE
-            setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
-            setOnClickListener { if (playingMovie != null) playAdjacentEpisode(1) else stepChannel(1) }
+        movieNextButton = control(R.drawable.ic_player_next, "Next") {
+            if (playingMovie != null) playAdjacentEpisode(1) else stepChannel(1)
         }
         seekRow = LinearLayout(this).apply {
             visibility = View.GONE
@@ -1029,11 +859,11 @@ class MainActivity : Activity() {
             setOnFocusChangeListener { _, hasFocus ->
                 // D-pad focus must be visible on TV: the bar brightens.
                 animateFocusScale(this, hasFocus)
-                progressTintList = ColorStateList.valueOf(if (hasFocus) Color.WHITE else netflixRed)
+                progressTintList = ColorStateList.valueOf(if (hasFocus) Color.WHITE else cyan)
             }
             // A taller seek bar is easier to drag by touch.
             if (!isTv) minimumHeight = dp(36)
-            progressTintList = ColorStateList.valueOf(netflixRed)
+            progressTintList = ColorStateList.valueOf(cyan)
             // Custom round thumb (solid white dot, like the demo); the
             // tint is cleared so it does not wash out the white.
             thumbTintList = null
@@ -1063,128 +893,43 @@ class MainActivity : Activity() {
                 }
             })
         }
-        // Demo UI: one combined time readout right of the bar
-        // ("24:31 / 1:58:00"); the old remaining-time label is hidden.
-        // Demo match (v2.0.15): the time readout was 13sp with 4dp of
-        // vertical padding from label() — bigger than the demo's small
-        // readout, and it ate seek-bar room. 12sp, no extra padding.
-        seekLabel = label("0:00 / 0:00", 12, 0xffd1d5de.toInt()).apply {
-            setPadding(dp(4), 0, 0, 0)
-            maxLines = 1
-            includeFontPadding = false
+        seekLabel = label("0:00", 13, textColor)
+        durationLabel = label("0:00", 13, textColor)
+        for (time in listOf(seekLabel, durationLabel)) {
+            time.setPadding(dp(3), 0, dp(3), 0)
+            time.isSingleLine = true
+            time.includeFontPadding = false
         }
-        remainingLabel = label("−0:00", 13, Color.WHITE).apply { visibility = View.GONE }
-        seekRow.addView(seekBar, LinearLayout.LayoutParams(0, dp(if (isTv) 40 else 36), 1f))
         seekRow.addView(seekLabel)
-        seekRow.addView(remainingLabel)
-        overlayBar.addView(seekRow, LinearLayout.LayoutParams(0, -2, 1f))
-        overlayBar.addView(moviePrevButton, LinearLayout.LayoutParams(
-            -2, dp(if (isTv) 34 else 42),
-        ).apply {
-            marginStart = dp(2)
-            marginEnd = dp(2)
-        })
-        overlayBar.addView(movieNextButton, LinearLayout.LayoutParams(
-            -2, dp(if (isTv) 34 else 42),
-        ).apply {
-            marginStart = dp(2)
-            marginEnd = dp(2)
-        })
-        movieQualityButton = Button(this).apply {
-            text = "Quality"
-            isAllCaps = false
+        seekRow.addView(seekBar, LinearLayout.LayoutParams(0, dp(if (isTv) 30 else 32), 1f))
+        seekRow.addView(durationLabel)
+        overlayBar.addView(seekRow, LinearLayout.LayoutParams(-1, -2))
+        movieQualityButton = button("Quality", R.drawable.ic_player_quality) {
+            showQualityPopup(movieQualityButton)
+        }.apply {
+            id = View.generateViewId()
+            minWidth = dp(if (isTv) 44 else 48)
+            minimumWidth = minWidth
             contentDescription = "Quality"
-            setTextColor(Color.WHITE)
-            setTypeface(null, Typeface.BOLD)
-            textSize = if (isTv) 10f else 10f
-            gravity = Gravity.CENTER
-            id = View.generateViewId()
-            minimumWidth = 0
-            minimumHeight = 0
-            // Demo match (v2.0.16): minWidth = 0 like Audio/CC (see
-            // Prev — the theme's 64dp min-width was inflating it),
-            // TV 6dp sides / 11sp now.
-            minWidth = 0
-            setPadding(dp(10), dp(if (isTv) 6 else 2), dp(10), dp(if (isTv) 6 else 2))
+            isSingleLine = true
             background = rowChipBackground()
-            // v2.0.24: same off-center text as Prev (see above).
-            includeFontPadding = false
-            visibility = View.GONE
-            setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
-            setOnClickListener { showQualityPopup(it) }
+            setPadding(dp(6), 0, dp(6), 0)
+            compoundDrawablePadding = dp(5)
         }
-        movieAudioButton = Button(this).apply {
-            text = "Audio"
-            isAllCaps = false
-            contentDescription = "Audio language"
-            id = View.generateViewId()
-            minimumWidth = 0
-            // Demo match (v2.0.15): minimumHeight was never cleared here
-            // (Prev/Next/Quality set it to 0) — the theme's default 48dp
-            // button min-height could keep this chip tall on phones.
-            minimumHeight = 0
-            minWidth = 0
-            // Demo match (v2.0.16): TV 4dp sides / 11sp now.
-            setPadding(dp(10), 0, dp(10), 0)
-            textSize = if (isTv) 10f else 10f
-            setTextColor(Color.WHITE)
-            // v2.0.24: same off-center text as Prev (see above) — the
-            // screenshot shows the same ~3.5px drop on this chip too.
-            includeFontPadding = false
-            background = rowChipBackground()
-            visibility = View.GONE
-            setOnClickListener { showMovieAudio(it) }
-        }
-        overlayBar.addView(movieAudioButton, LinearLayout.LayoutParams(-2, dp(if (isTv) 34 else 42)).apply {
-            marginStart = dp(2)
-            marginEnd = dp(2)
-        })
-        movieCCButton = Button(this).apply {
-            text = "CC"
-            isAllCaps = false
-            contentDescription = "Subtitles (CC)"
-            id = View.generateViewId()
-            minimumWidth = 0
-            // Demo match (v2.0.15): minimumHeight was never cleared here
-            // either — same 48dp default risk as Audio (see above).
-            minimumHeight = 0
-            minWidth = 0
-            // Demo match (v2.0.16): TV 6dp sides / 11sp now.
-            setPadding(dp(10), 0, dp(10), 0)
-            textSize = if (isTv) 10f else 10f
-            setTextColor(Color.WHITE)
-            setTypeface(null, Typeface.BOLD)
-            // v2.0.24: same off-center text as Prev (see above).
-            includeFontPadding = false
-            background = rowChipBackground()
-            visibility = View.GONE
-            setOnFocusChangeListener { _, hasFocus -> animateFocusScale(this, hasFocus) }
-            setOnClickListener {
-                if (playingMovie != null) showSubtitlePopup(it) else {
-                    val menu = PlayerPopupMenu(this@MainActivity, it)
-                    for (enabled in listOf(true, false)) {
-                        menu.row(if (enabled) "On" else "Off", { liveCaptions == enabled }) {
-                            liveCaptions = enabled
-                            playerController?.setLiveCaptions(enabled)
-                            applyControlVisibility()
-                        }
+        movieAudioButton = control(R.drawable.ic_player_audio, "Audio language") { showMovieAudio(it) }
+        movieCCButton = control(R.drawable.ic_player_cc, "Subtitles") {
+            if (playingMovie != null) showSubtitlePopup(it) else {
+                val menu = PlayerPopupMenu(this@MainActivity, it)
+                for (enabled in listOf(true, false)) {
+                    menu.row(if (enabled) "On" else "Off", { liveCaptions == enabled }) {
+                        liveCaptions = enabled
+                        playerController?.setLiveCaptions(enabled)
+                        applyControlVisibility()
                     }
-                    menu.show()
                 }
+                menu.show()
             }
         }
-        overlayBar.addView(movieCCButton, LinearLayout.LayoutParams(-2, dp(if (isTv) 34 else 42)).apply {
-            marginStart = dp(2)
-            marginEnd = dp(2)
-        })
-        // Demo order: Prev, Next, Audio, CC, Quality, fullscreen —
-        // Quality sits last (before fullscreen), like the demo.
-        overlayBar.addView(movieQualityButton, LinearLayout.LayoutParams(
-            -2, dp(if (isTv) 34 else 42),
-        ).apply {
-            marginStart = dp(2)
-            marginEnd = dp(2)
-        })
         goLiveButton = button("Go Live") { playerController?.goLive(); showPlayerControls() }.apply {
             id = View.generateViewId()
             minWidth = 0
@@ -1192,11 +937,13 @@ class MainActivity : Activity() {
             setPadding(dp(6), 0, dp(6), 0)
             background = rowChipBackground()
         }
-        overlayBar.addView(goLiveButton, LinearLayout.LayoutParams(-2, dp(36)))
-        overlayBar.addView(fullscreenButton, LinearLayout.LayoutParams(-2, dp(if (isTv) 34 else 42)).apply {
-            marginStart = dp(2)
-            marginEnd = dp(2)
-        })
+        fullscreenButton.setPadding(dp(11), dp(11), dp(11), dp(11))
+        playerActions = PlayerActionStrip(this)
+        playerActions.addActions(listOf(movieCCButton, movieQualityButton, movieAudioButton),
+            listOf(seekBackButton, playPauseButton, seekForwardButton),
+            listOf(movieStopButton, moviePrevButton, movieNextButton, goLiveButton, fullscreenButton),
+            setOf(movieQualityButton, goLiveButton))
+        overlayBar.addView(playerActions, LinearLayout.LayoutParams(-1, -2))
         screen.addView(overlayBar, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
             marginStart = dp(8)
             marginEnd = dp(8)
@@ -1698,7 +1445,7 @@ class MainActivity : Activity() {
                 // The browse pane stays hidden while a movie plays.
                 updateBrowseVisibility()
                 rootView.setPadding(rootPaddingPx, dp(10), rootPaddingPx, dp(12))
-                playerPane.setPadding(paneGapPx, 0, 0, 0)
+                playerPane.setPadding(0, 0, paneGapPx, 0)
             }
             return
         }
@@ -1725,110 +1472,6 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Mini player (v2.0.21): a movie playing windowed with the Movies
-     * browser open. v2.0.23 docks it like the Live TV player instead
-     * of floating it as a rounded card on top:
-     * - TV: side-by-side like Live TV — the Movies browser is the left
-     *   pane (55% of the width), the player the right pane (45%), both
-     *   fixed, square-cornered, flush against each other.
-     * - Phone: the player stays on top (16:9, at most 40% of the
-     *   display height) with the browser filling the rest below it,
-     *   but docked — square corners, flush, no floating gap.
-     * - Both: the status bar stays visible with the "Back to TV"
-     *   button, and the player controls stay pinned on the player
-     *   (no auto-hide), so fullscreen is always one tap away.
-     * When the mini player is off, the same function restores the
-     * normal layout for the current orientation. It must run AFTER
-     * updateFullscreenUi (which also sets the header), so it is called
-     * at the end of applyFullScreen / applyOrientationLayout /
-     * openMovies / openMoviesToDetails / closeMovies. Internal so the
-     * Movies browser functions (extensions in MoviesSection.kt) can
-     * call it. */
-    /** Mini-player bar (v2.0.24, TV side-by-side only): the mini player
-     * is 45% of the screen, too narrow for the full single-row bar —
-     * the chips alone fill it, so the seek row had no room (no seek
-     * bar, no time) and the subtitle overlapped the chips. In mini
-     * mode the bar becomes two rows: seek + time on top, chips below,
-     * slimmer (4dp vertical padding, 32dp disc/seek) so it fits the
-     * short player. Phone keeps the single row (full width fits). */
-    private fun setMiniPlayerBar(compact: Boolean) {
-        if (compact == miniBarTwoRow && fullScreen == barStyledForFullscreen) return
-        miniBarTwoRow = compact
-        barStyledForFullscreen = fullScreen
-        val chipInset = dp(if (fullScreen) 8 else 6)
-        overlayBar.background = shape(0xe6121216.toInt(), 0x44ffffff.toInt(),
-            if (fullScreen) 30 else componentRadiusDp, 1)
-        val transport = listOf(playPauseButton, seekBackButton, seekForwardButton)
-        val options = listOf(
-            movieStopButton, moviePrevButton, movieNextButton, movieAudioButton,
-            movieCCButton, movieQualityButton, goLiveButton, fullscreenButton,
-        )
-        (transport + options + seekRow + compactControls).forEach { view ->
-            (view.parent as? ViewGroup)?.removeView(view)
-        }
-
-        for (control in listOf(seekBackButton, seekForwardButton) + options.filterIsInstance<Button>()) {
-            val seekStep = control === seekBackButton || control === seekForwardButton
-            control.gravity = Gravity.CENTER
-            control.includeFontPadding = false
-            control.isSingleLine = true
-            control.minWidth = 0
-            control.minimumWidth = 0
-            control.letterSpacing = 0f
-            control.background = if (seekStep) overlayButtonBackground(playerButtonRadiusDp) else
-                android.graphics.drawable.InsetDrawable(rowChipBackground(), 0, chipInset, 0, chipInset)
-            val padding = dp(if (compact) 3 else 9)
-            control.setPadding(padding, 0, padding, 0)
-            if (android.os.Build.VERSION.SDK_INT >= 26) {
-                if (compact && !seekStep) {
-                    control.setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
-                } else {
-                    control.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE)
-                }
-            }
-            control.textSize = if (compact && !seekStep) 12f else 13f
-        }
-        playPauseButton.setPadding(dp(11), dp(11), dp(11), dp(11))
-        fullscreenButton.background = android.graphics.drawable.InsetDrawable(
-            rowChipBackground(), 0, chipInset, 0, chipInset,
-        )
-        fullscreenButton.setPadding(dp(9), dp(9), dp(9), dp(9))
-        seekBar.layoutParams = LinearLayout.LayoutParams(0, dp(if (compact) 32 else 40), 1f)
-
-        if (compact) {
-            overlayBar.orientation = LinearLayout.VERTICAL
-            overlayBar.setPadding(dp(9), dp(4), dp(9), dp(4))
-            overlayBar.addView(compactControls, LinearLayout.LayoutParams(-1, -2))
-            for (control in transport) {
-                compactTransport.addView(control,
-                    LinearLayout.LayoutParams(dp(if (control === playPauseButton) 46 else 40), dp(46)))
-            }
-            compactTransport.addView(seekRow, LinearLayout.LayoutParams(0, -2, 1f))
-            for (control in options) {
-                compactOptions.addView(control, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
-                    marginStart = dp(2)
-                    marginEnd = dp(2)
-                })
-            }
-        } else {
-            overlayBar.orientation = LinearLayout.HORIZONTAL
-            val verticalPadding = dp(if (fullScreen) 7 else 5)
-            overlayBar.setPadding(dp(12), verticalPadding, dp(12), verticalPadding)
-            val route = listOf(playPauseButton, movieStopButton, seekBackButton, seekForwardButton, seekRow,
-                moviePrevButton, movieNextButton, movieAudioButton, movieCCButton, movieQualityButton,
-                goLiveButton, fullscreenButton)
-            for (control in route) {
-                val params = when (control) {
-                    seekRow -> LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) }
-                    playPauseButton -> LinearLayout.LayoutParams(dp(46), dp(46))
-                    fullscreenButton -> LinearLayout.LayoutParams(dp(40), dp(44)).apply { marginStart = dp(4) }
-                    else -> LinearLayout.LayoutParams(-2, dp(44)).apply { marginStart = dp(4) }
-                }
-                overlayBar.addView(control, params)
-            }
-        }
-    }
-
     private fun placePlayerControls(outsideVideo: Boolean) {
         val parent = if (outsideVideo) playerPane else screen
         if (overlayBar.parent !== parent) {
@@ -1843,20 +1486,32 @@ class MainActivity : Activity() {
     }
 
     private fun updateFullscreenBarMargins(insets: WindowInsets?) {
-        val params = overlayBar.layoutParams as? FrameLayout.LayoutParams ?: return
-        var sides = dp(if (fullScreen) 14 else 8)
-        var bottom = sides
+        val params = overlayBar.layoutParams as? FrameLayout.LayoutParams
+        playerActions.expanded = fullScreen
+        val qualityLabel = if (fullScreen) "Quality" else ""
+        if (movieQualityButton.text.toString() != qualityLabel) movieQualityButton.text = qualityLabel
+        val margin = if (fullScreen) 0 else dp(6)
+        if (params != null && (params.leftMargin != margin || params.rightMargin != margin ||
+                params.marginStart != margin || params.marginEnd != margin || params.bottomMargin != margin)) {
+            params.setMargins(margin, 0, margin, margin)
+            params.marginStart = margin
+            params.marginEnd = margin
+            overlayBar.layoutParams = params
+        }
+        val scrim = overlayBar.background as GradientDrawable
+        scrim.cornerRadius = if (fullScreen) 0f else dp(12).toFloat()
+        val side = dp(if (fullScreen && isTv) 28 else if (fullScreen) 18 else 8)
+        var left = side
+        var right = side
+        var bottom = dp(if (isTv && fullScreen) 14 else if (fullScreen) 5 else 3)
         if (!isTv && fullScreen && android.os.Build.VERSION.SDK_INT >= 28) {
-            insets?.displayCutout?.let { cutout ->
-                sides = maxOf(sides, cutout.safeInsetLeft, cutout.safeInsetRight)
-                bottom = maxOf(bottom, cutout.safeInsetBottom)
+            insets?.displayCutout?.let {
+                left = maxOf(left, it.safeInsetLeft, it.safeInsetRight)
+                right = left
+                bottom = maxOf(bottom, it.safeInsetBottom)
             }
         }
-        if (params.marginStart == sides && params.marginEnd == sides && params.bottomMargin == bottom) return
-        params.marginStart = sides
-        params.marginEnd = sides
-        params.bottomMargin = bottom
-        overlayBar.layoutParams = params
+        overlayBar.setPadding(left, dp(if (fullScreen) 10 else 2), right, bottom)
     }
 
     internal fun updatePlayerPanelVisibility() {
@@ -1913,9 +1568,10 @@ class MainActivity : Activity() {
         val wide = isTv || isLandscape
         splitPane.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         val index = splitPane.indexOfChild(libraryPane)
-        if ((wide && index != 0) || (!wide && index == 0)) {
+        val libraryIndex = if (wide && !isTv) 0 else 1
+        if (index != libraryIndex) {
             splitPane.removeView(libraryPane)
-            if (wide) splitPane.addView(libraryPane, 0) else splitPane.addView(libraryPane)
+            splitPane.addView(libraryPane, libraryIndex)
         }
         if (wide) {
             val available = resources.displayMetrics.widthPixels - 2 * rootPaddingPx
@@ -1930,12 +1586,13 @@ class MainActivity : Activity() {
             screen.layoutParams = LinearLayout.LayoutParams(-1, miniPlayerHeight())
         }
         val gap = if (wide && !fullScreen && !browseHidden) paneGapPx else 0
-        playerPane.setPadding(gap, 0, 0, 0)
+        playerPane.setPadding(if (isTv) 0 else gap, 0, if (isTv) gap else 0, 0)
         headerView.visibility = if (fullScreen) View.GONE else View.VISIBLE
         backToTvButton.isSelected = !moviesOpen
         moviesHeaderButton.isSelected = moviesOpen
         if (!canAutoHidePlayerControls()) controlsVisible = true
-        setMiniPlayerBar(!wide || (!fullScreen && !isTv))
+        refreshFilterText(backToTvButton)
+        refreshFilterText(moviesHeaderButton)
         placePlayerControls(!wide && !fullScreen)
         updateBrowseVisibility()
         applyControlVisibility()
@@ -2361,7 +2018,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val STATE_FULLSCREEN = "fullscreen"
-        private val WINDOWED_PLAYER_BACKGROUND = 0xff060b28.toInt()
+        private val WINDOWED_PLAYER_BACKGROUND = 0xff090b18.toInt()
         // YouTube live re-resolve poll: while a yt-live channel plays,
         // re-check /live this often and rejoin when the video ID changes
         // (the broadcaster restarted the stream).

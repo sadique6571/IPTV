@@ -59,37 +59,27 @@ import java.net.URI
 import java.util.Locale
 import java.util.concurrent.Executors
 
-/**
- * Shared UI builders, the Qwen HarmonyOS palette, drawables and formatting helpers.
- * Split out of MainActivity (v2.0.27) — bodies unchanged,
- * extension functions on MainActivity where the code touches activity state.
- */
-
-/** Qwen HarmonyOS palette (moved from MainActivity). */
-internal val bg0 = 0xff091120.toInt()
-internal val bg1 = 0xff101e32.toInt()
-internal val bg2 = 0xff202947.toInt()
-internal val glass = 0xed172539.toInt()
-internal val glassHi = 0xf122354e.toInt()
-internal val glassStroke = 0x2496acff.toInt()
-internal val strokeHi = 0x4d96acff.toInt()
-internal val textColor = 0xfff2f6ff.toInt()
-internal val muted = 0xff9aa7d6.toInt()
-internal val muted2 = 0xffa6b6ce.toInt()
-internal val cyan = 0xff22d9ee.toInt()
-/** Muted teal for the CC chip while subtitles are on (demo UI):
- * the demo's CC chip is deep teal (31,143,142) with white text,
- * not bright cyan with dark text. */
-internal val teal = 0xff1f8f8e.toInt()
-internal val netflixRed = 0xffe50914.toInt()
-internal val blue = 0xff3d7bff.toInt()
-internal val magenta = 0xffe45cff.toInt()
-internal val purple = 0xff8b5cff.toInt()
-internal val liveRed = 0xffbc334b.toInt()
-internal val overlayDark = 0x99060a1e.toInt() // Qwen meta chip / overlay pill
-internal val accent = cyan // focus strokes, status text, list counts
+/** Shared colors for the indigo surface, selection and keyboard / D-pad focus. */
+internal val bg0 = 0xff090d1c.toInt()
+internal val bg1 = 0xff101227.toInt()
+internal val bg2 = 0xff24203e.toInt()
+internal val glass = 0xff15162d.toInt()
+internal val glassHi = 0xff23213e.toInt()
+internal val glassStroke = 0xff34324e.toInt()
+internal val strokeHi = 0xff676286.toInt()
+internal val textColor = 0xfff5f4ff.toInt()
+internal val muted = 0xffb7b6cf.toInt()
+internal val muted2 = 0xffc6c5da.toInt()
+internal val cyan = 0xff2de4ea.toInt()
+internal val teal = 0xff196273.toInt()
+internal val blue = 0xff62c9fa.toInt()
+internal val magenta = 0xffc9a9ff.toInt()
+internal val purple = 0xff9470ed.toInt()
+internal val liveRed = 0xffbb324a.toInt()
+internal val overlayDark = 0xdf0d1025.toInt()
+internal val accent = cyan
 internal const val componentRadiusDp = 10
-internal const val playerButtonRadiusDp = 4
+internal const val playerButtonRadiusDp = 10
 
 internal fun formatTime(valueMs: Long): String {
     val totalSeconds = valueMs / 1000
@@ -133,31 +123,13 @@ internal fun Context.glassPanel(paddingDp: Int = 12) = LinearLayout(this).apply 
 }
 
 
-/** Bright glass fill (v2.0.39; made truly glassy v2.0.41): the
- * big panels (sidebars, top bar) need to READ as panels against
- * the dark background — v2.0.38's glassShape fill is nearly the
- * same darkness as the backdrop and its 1dp stroke is only ~14%
- * alpha, so the panels blended in and the user saw no change at
- * all. v39 fixed the visibility but its ~95% opaque fill read as
- * a flat dark card — no glassy feel. v41 drops the fill to
- * 60-70% alpha so the glowing background shows THROUGH the panel
- * (real frosted glass, like the mockups), with a lighter top
- * sheen and a 2dp cyan stroke at ~55% alpha. Small controls keep
- * the subtler glassShape — only the big panels use this. */
 internal fun Context.brightGlassShape(radiusDp: Int = componentRadiusDp) =
-    GradientDrawable(
-        GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(0xb3547faa.toInt(), 0x993a5a80.toInt(), 0x992c4a6e.toInt()),
-    ).apply {
-        setStroke(dp(2), 0x8c22d9ee.toInt())
+    GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+        intArrayOf(bg1, 0xff201b40.toInt(), 0xff392466.toInt())).apply {
         cornerRadius = dp(radiusDp).toFloat()
+        setStroke(dp(1), glassStroke)
     }
 
-
-/** Bright glass side panel (v2.0.39): same shape as glassPanel —
- * rounded container with internal padding — but with the bright
- * fill + strong cyan stroke, so the panel stands out from the
- * background instead of melting into it. */
 internal fun Context.brightGlassPanel(paddingDp: Int = 12) = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
     background = brightGlassShape()
@@ -350,7 +322,7 @@ internal fun animateFocusScale(view: View, focused: Boolean) {
  * only visual; the whole seek bar is the touch target. */
 internal fun Context.seekThumb() = GradientDrawable().apply {
     shape = GradientDrawable.OVAL
-    setColor(Color.WHITE)
+    setColor(cyan)
     setSize(dp(12), dp(12))
 }
 
@@ -360,7 +332,7 @@ internal fun Context.seekThumb() = GradientDrawable().apply {
 internal fun Context.rowBackground(playing: Boolean) = StateListDrawable().apply {
     addState(intArrayOf(android.R.attr.state_focused), glassShape(componentRadiusDp, cyan, 2))
     addState(intArrayOf(android.R.attr.state_pressed), shape(glassHi, cyan))
-    addState(intArrayOf(), if (playing) gradientPill() else glassShape())
+    addState(intArrayOf(), if (playing) shape(0xff19213b.toInt(), cyan) else glassShape())
 }
 
 
@@ -394,82 +366,12 @@ internal fun Context.isTvDevice(): Boolean {
 internal fun Context.dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 
 
-/** Glass fill: 3-stop vertical gradient (light top edge → GlassHi →
- * Glass) + 1dp stroke. The light top edge is what makes the glass
- * read as a raised panel instead of a flat fill. v2.0.41: fills at
- * 80% alpha (same hues, inlined so the palette vals stay untouched)
- * so the glowing background shows through the rows/chips/search
- * fields too — frosted glass instead of flat cards. v2.0.43: the
- * boxes (rows, buttons, chips, cards) still read as flat — 80% was
- * too opaque and the 14% default stroke invisible — so the fill
- * drops to ~60% with a lighter top sheen and every box gets a
- * visible ~25% light edge, like the mockups' glass boxes. One
- * function feeds every box (rowBackground, button, chip,
- * glassStateList, navItemBackground), so all of them turn glassy
- * together. */
-internal fun Context.glassShape(radiusDp: Int = componentRadiusDp, strokeColor: Int = 0x4096acff.toInt(), strokeDp: Int = 1) =
-    GradientDrawable(
-        GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(0xa63a5a80.toInt(), 0x9922354e.toInt(), 0x99172539.toInt()),
-    ).apply {
-        setStroke(dp(strokeDp), strokeColor)
-        cornerRadius = dp(radiusDp).toFloat()
-    }
+internal fun Context.glassShape(radiusDp: Int = componentRadiusDp, strokeColor: Int = glassStroke, strokeDp: Int = 1) =
+    shape(glass, strokeColor, radiusDp, strokeDp)
 
-
-/** Demo-matching app background (v2.0.38; glows strengthened
- * v2.0.41, made bright orbs v2.0.42): the navy diagonal gradient
- * plus soft radial glows — cyan top-right, blue bottom-left,
- * purple mid-left, indigo bottom-right — like the mockup's bokeh
- * backdrop. The v38/v39 glows were invisible on his phone (20-30%
- * alpha, hiding behind ~95% opaque panels, only showing in thin
- * gaps), so v41 raised the alphas to 30-50% and spread four glows
- * across the screen. But v41's wide radii spread the light into a
- * faint blue wash — no distinct orb. v42 raises the alphas to
- * 45-70% and tightens the radii, so each glow reads as a bright
- * orb with a soft edge, like the mockups. v42 also adds the
- * mockups' scattered bokeh dots — 12 small bright circles (same
- * radial helper, tiny radii, high alpha) peeking between the
- * panels. The translucent panels let the glow show through. Pure
- * background, no layout change. */
-internal fun Context.demoBackground(): LayerDrawable {
-    val base = GradientDrawable(
-        GradientDrawable.Orientation.TL_BR,
-        intArrayOf(bg0, bg1, bg2),
-    )
-    val w = resources.displayMetrics.widthPixels.toFloat()
-    val h = resources.displayMetrics.heightPixels.toFloat()
-    fun glow(cx: Float, cy: Float, color: Int, radiusFrac: Float) =
-        GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            gradientType = GradientDrawable.RADIAL_GRADIENT
-            setGradientCenter(cx, cy)
-            gradientRadius = minOf(w, h) * radiusFrac
-            colors = intArrayOf(color, Color.TRANSPARENT)
-        }
-    return LayerDrawable(arrayOf(
-        base,
-        glow(0.88f, 0.15f, 0xb322d9ee.toInt(), 0.55f),
-        glow(0.05f, 0.88f, 0x993d7bff.toInt(), 0.55f),
-        glow(0.05f, 0.38f, 0x808b5cff.toInt(), 0.45f),
-        glow(0.92f, 0.75f, 0x735c6cff.toInt(), 0.5f),
-        // Bokeh dots (v2.0.42): small bright circles scattered
-        // across the background, like the mockups.
-        glow(0.06f, 0.30f, 0xb322d9ee.toInt(), 0.02f),
-        glow(0.18f, 0.08f, 0xcc7fb8ff.toInt(), 0.015f),
-        glow(0.32f, 0.55f, 0x9922d9ee.toInt(), 0.03f),
-        glow(0.45f, 0.12f, 0x803d7bff.toInt(), 0.02f),
-        glow(0.58f, 0.42f, 0x998b5cff.toInt(), 0.025f),
-        glow(0.70f, 0.06f, 0xb322d9ee.toInt(), 0.012f),
-        glow(0.78f, 0.62f, 0xe6ffffff.toInt(), 0.015f),
-        glow(0.90f, 0.35f, 0x993d7bff.toInt(), 0.02f),
-        glow(0.12f, 0.72f, 0x808b5cff.toInt(), 0.03f),
-        glow(0.28f, 0.92f, 0x9922d9ee.toInt(), 0.02f),
-        glow(0.55f, 0.85f, 0xb33d7bff.toInt(), 0.015f),
-        glow(0.85f, 0.95f, 0x8022d9ee.toInt(), 0.025f),
-    ))
-}
-
+internal fun Context.demoBackground() = GradientDrawable(
+    GradientDrawable.Orientation.BL_TR, intArrayOf(bg0, bg1, 0xff322153.toInt()),
+)
 
 /** Bright cyan → blue horizontal gradient (v2.0.38 — the mockup's
  * bright selected item, not the old dark teal). Active nav item /
@@ -533,16 +435,11 @@ internal fun Context.overlayButtonBackground(radiusDp: Int = componentRadiusDp) 
     addState(intArrayOf(), shape(Color.TRANSPARENT, Color.TRANSPARENT, radiusDp, 0))
 }
 
-/** Small frosted-grey glass chip for the on-video row buttons
- * (demo UI): the demo's chips are grey pills — lighter than the
- * dark bar, so they read as grey in any scene — with soft
- * corners, not near-pill round. Cyan ring on D-pad focus. */
 internal fun Context.rowChipBackground() = StateListDrawable().apply {
-    addState(intArrayOf(android.R.attr.state_focused, android.R.attr.state_selected), shape(teal, cyan, playerButtonRadiusDp, 2))
-    addState(intArrayOf(android.R.attr.state_focused), shape(0xff37373c.toInt(), cyan, playerButtonRadiusDp, 2))
-    addState(intArrayOf(android.R.attr.state_pressed), shape(0xff45454a.toInt(), cyan, playerButtonRadiusDp, 1))
-    addState(intArrayOf(android.R.attr.state_selected), shape(teal, teal, playerButtonRadiusDp, 0))
-    addState(intArrayOf(), shape(0xd9343439.toInt(), 0x12ffffff, playerButtonRadiusDp, 1))
+    addState(intArrayOf(android.R.attr.state_focused), shape(glassHi, cyan))
+    addState(intArrayOf(android.R.attr.state_pressed), shape(glassHi, cyan, strokeDp = 1))
+    addState(intArrayOf(android.R.attr.state_selected), shape(teal, teal, strokeDp = 0))
+    addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
 }
 
 internal fun Context.playerDisc(fill: Int, stroke: Int, width: Int) = GradientDrawable().apply {
