@@ -736,7 +736,7 @@ internal fun MainActivity.posterTile(posterUrl: String, title: String, backgroun
     val tileView = object : FrameLayout(this) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val width = MeasureSpec.getSize(widthMeasureSpec)
-            val height = if (portraitCard && !isTv && width > 0)
+            val height = if (portraitCard && width > 0)
                 MeasureSpec.makeMeasureSpec(width * 3 / 2, MeasureSpec.EXACTLY) else heightMeasureSpec
             super.onMeasure(widthMeasureSpec, height)
         }

@@ -48,6 +48,8 @@ internal class PlayerActionStrip(context: Context) : ViewGroup(context) {
         }
     }
 
+    fun visibleActions(): List<View> = preferredWidths.keys.filter { it.visibility == View.VISIBLE && it.isEnabled }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)

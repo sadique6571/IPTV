@@ -148,7 +148,7 @@ class MainActivity : Activity() {
     internal lateinit var movieAudioButton: ImageButton
     internal var playingDubs: List<MovieBox.Dub> = emptyList()
     internal var audioRequest = 0
-    private lateinit var playerActions: PlayerActionStrip
+    internal lateinit var playerActions: PlayerActionStrip
     internal lateinit var movieQualityButton: Button
     internal lateinit var movieCCButton: ImageButton
     internal lateinit var moviePrevButton: ImageButton
@@ -1568,7 +1568,7 @@ class MainActivity : Activity() {
         val wide = isTv || isLandscape
         splitPane.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         val index = splitPane.indexOfChild(libraryPane)
-        val libraryIndex = if (wide && !isTv) 0 else 1
+        val libraryIndex = if (wide) 0 else 1
         if (index != libraryIndex) {
             splitPane.removeView(libraryPane)
             splitPane.addView(libraryPane, libraryIndex)
@@ -1586,7 +1586,7 @@ class MainActivity : Activity() {
             screen.layoutParams = LinearLayout.LayoutParams(-1, miniPlayerHeight())
         }
         val gap = if (wide && !fullScreen && !browseHidden) paneGapPx else 0
-        playerPane.setPadding(if (isTv) 0 else gap, 0, if (isTv) gap else 0, 0)
+        playerPane.setPadding(gap, 0, 0, 0)
         headerView.visibility = if (fullScreen) View.GONE else View.VISIBLE
         backToTvButton.isSelected = !moviesOpen
         moviesHeaderButton.isSelected = moviesOpen
@@ -1870,7 +1870,7 @@ class MainActivity : Activity() {
         if (moveTvMovieFocus(event) || moveLiveFocus(event)) return true
         val vertical = event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
         val watchingChannel = fullScreen && !moviesOpen && playingMovie == null && selected != null
-        if (vertical && watchingChannel) {
+        if (vertical && watchingChannel && !controlsVisible) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 stepChannel(if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1)
             }

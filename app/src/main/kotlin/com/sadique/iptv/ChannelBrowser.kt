@@ -136,6 +136,7 @@ internal fun MainActivity.returnToChannelList() {
         query = ""
         filter = when {
             channel.group == CricketEvents.category -> CricketEvents.category
+            groupMatches(channel, "islamic", "religious") -> "Islamic"
             verifiedChannels.any { it.key == channel.key } -> "All"
             imported.any { it.key == channel.key } -> "M3U"
             else -> "Recent"
@@ -272,6 +273,7 @@ internal fun MainActivity.populate(preserveScroll: Boolean = false) {
     // (Entertainment, Movies, Music, Drama, Legislative…) lands
     // there, so every channel is reachable through some category.
     val matches = candidates.filter { channel ->
+        if (filter != "Islamic" && (groupMatches(channel, "islamic", "religious") || channel.name in setOf("Paigham TV", "Madani Channel"))) return@filter false
         if (query.isEmpty() && channel.group == CricketEvents.category && filter != CricketEvents.category) return@filter false
         val accepted = if (query.isNotEmpty()) true else when (filter) {
             "News" -> groupMatches(channel, "news")
@@ -402,7 +404,7 @@ internal fun MainActivity.channelRow(channel: Channel): View {
         // controls (play/pause, volume, fullscreen) — the target is
         // the first overlay control that is actually visible, and
         // applyControlVisibility re-syncs it on every playback change.
-        if (isTv) nextFocusLeftId = firstOverlayControlId() else nextFocusRightId = firstOverlayControlId()
+        nextFocusRightId = firstOverlayControlId()
     }
     val tileSize = dp(if (isTv) 34 else 44)
     val tileView = FrameLayout(this)
@@ -582,7 +584,7 @@ internal fun MainActivity.syncRowFocusTargets() {
     val target = firstOverlayControlId()
     for (i in 0 until list.childCount) {
         val row = list.getChildAt(i)
-        if (isTv) row.nextFocusLeftId = target else row.nextFocusRightId = target
+        row.nextFocusRightId = target
     }
 }
 

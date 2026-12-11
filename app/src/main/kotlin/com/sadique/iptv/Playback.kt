@@ -305,17 +305,13 @@ internal fun MainActivity.applyControlVisibility() {
     if (movie && topTitleLabel.text.isBlank()) fetchTopBarTitle(playingMovie?.subjectId.orEmpty())
     playerController?.setSubtitleControlsVisible(visible && (movie || live) && overlayBar.parent === screen)
 
-    val buttons = listOf(
-        moviePrevButton, seekBackButton, playPauseButton, seekForwardButton, movieNextButton,
-        movieStopButton, movieAudioButton, movieCCButton,
-        movieQualityButton, goLiveButton, fullscreenButton,
-    ).filter { it.visibility == View.VISIBLE }
+    val buttons = playerActions.visibleActions()
     for ((index, button) in buttons.withIndex()) {
         button.nextFocusLeftId = buttons.getOrNull(index - 1)?.id ?: View.NO_ID
         button.nextFocusRightId = buttons.getOrNull(index + 1)?.id ?: View.NO_ID
         button.nextFocusUpId = if (canSeek) seekBar.id else if (topBackButton.isShown) topBackButton.id else View.NO_ID
     }
-    seekBar.nextFocusDownId = buttons.firstOrNull()?.id ?: View.NO_ID
+    seekBar.nextFocusDownId = if (playPauseButton in buttons) playPauseButton.id else buttons.firstOrNull()?.id ?: View.NO_ID
     seekBar.nextFocusUpId = if (topBackButton.isShown) topBackButton.id else View.NO_ID
     topBackButton.nextFocusDownId = if (canSeek) seekBar.id else playPauseButton.id
     if (upNextCard.visibility == View.VISIBLE) {

@@ -15,15 +15,15 @@ internal const val POSTER_GAP_DP = 7
 
 /** Divide the visible width into compact columns. Rounding goes to individual cells,
  * so the last cell ends exactly at the edge, including on non-integer TV densities. */
-private class PosterColumns(val width: Int, minWidth: Int, val gap: Int) {
-    val count = ((width + gap) / (minWidth + gap)).coerceAtLeast(1)
+private class PosterColumns(val width: Int, minWidth: Int, val gap: Int, fixedCount: Int? = null) {
+    val count = fixedCount ?: ((width + gap) / (minWidth + gap)).coerceAtLeast(1)
     fun start(column: Int) = (width + gap) * column / count
     fun size(column: Int) = start(column + 1) - start(column) - gap
 }
 
 private fun MainActivity.posterColumns(width: Int) =
     PosterColumns(width, if (!isTv && !isLandscape) (width - dp(POSTER_GAP_DP)) / 2
-        else dp(POSTER_WIDTH_DP + POSTER_PADDING_DP * 2), dp(POSTER_GAP_DP))
+        else dp(POSTER_WIDTH_DP + POSTER_PADDING_DP * 2), dp(POSTER_GAP_DP), if (isTv) 6 else null)
 
 internal fun MainActivity.posterScroller(row: LinearLayout): HorizontalScrollView {
     val scroller = object : HorizontalScrollView(this) {

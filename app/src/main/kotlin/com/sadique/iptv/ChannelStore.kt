@@ -93,9 +93,11 @@ internal class ChannelStore(context: Context) {
 
     init {
         val retiredUrl = "https://cdn.live247stream.com/hyder/tv/playlist.m3u8"
-        if (favorites.removeAll { it.url == retiredUrl }) saveFile(favoritesFile, favorites)
-        if (recent.removeAll { it.url == retiredUrl }) saveFile(recentFile, recent)
-        if (lastChannel?.url == retiredUrl) lastChannel = null
+        val retiredNews = setOf("ARY News", "24 News HD", "Dunya News", "Lahore News", "M News", "Such TV", "City 41", "Hum News HD")
+        fun retired(channel: Channel) = channel.url == retiredUrl || channel.name in retiredNews
+        if (favorites.removeAll(::retired)) saveFile(favoritesFile, favorites)
+        if (recent.removeAll(::retired)) saveFile(recentFile, recent)
+        if (lastChannel?.let(::retired) == true) lastChannel = null
 
         fun targetName(channel: Channel?): String? = channel?.let {
             legacyFeeds[it.url] ?: it.url.takeIf { url -> url.startsWith("tamasha://") }

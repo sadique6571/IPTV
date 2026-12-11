@@ -36,7 +36,7 @@ internal fun MainActivity.buildMoviesRail(title: String, movies: List<MovieBox.M
     // Only the cards visible at first load eagerly — the rest of the
     // rail loads on the prefetch pool, so the visible posters never
     // queue behind off-screen ones.
-    val eagerCount = if (isTv) 8 else 4
+    val eagerCount = if (isTv) 6 else 4
     for ((index, movie) in movies.withIndex()) {
         row.addView(posterCard(movie, backgroundLoad = index >= eagerCount).apply {
             tag = "poster:$title:${movie.subjectId}"
@@ -77,7 +77,7 @@ internal fun MainActivity.posterCard(movie: MovieBox.Movie, backgroundLoad: Bool
     }
     card.addView(
         posterTile(movie.posterUrl, movie.title, backgroundLoad, movie.subjectId, movie.isSeries, movie.year,
-            imageSize = if (isTv) posterHeight else dp(240), deferLoad = deferPoster, portraitCard = true),
+            imageSize = if (isTv) resources.displayMetrics.widthPixels / 2 else dp(240), deferLoad = deferPoster, portraitCard = true),
         LinearLayout.LayoutParams(-1, posterHeight),
     )
     val titleLabel = TextView(this).apply {

@@ -16,8 +16,7 @@ internal fun MainActivity.moveLiveFocus(event: KeyEvent): Boolean {
         return true
     }
     val headers = listOf(backToTvButton, moviesHeaderButton, headerMore, headerClose)
-    val controls = listOf(moviePrevButton, seekBackButton, playPauseButton, seekForwardButton, movieNextButton, movieCCButton, movieQualityButton, goLiveButton, fullscreenButton)
-        .filter { it.isShown && it.isEnabled }
+    val controls = playerActions.visibleActions().filter { it.isShown }
     val recovery = liveRecoveryActions?.getChildAt(0)
     fun move(view: View?) = view?.takeIf { it.isShown && it.isEnabled }?.requestFocus() == true
     fun adjacent(items: List<View>, index: Int, step: Int) = move(items[(index + step).coerceIn(items.indices)])
@@ -47,7 +46,7 @@ internal fun MainActivity.moveLiveFocus(event: KeyEvent): Boolean {
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
                 if (focus === categoryButton) return move(channelSearchInput)
-                if (focus === channelSearchInput && channelSearchInput.selectionStart == 0) return move(recovery) || move(playPauseButton)
+                if (focus === channelSearchInput && channelSearchInput.selectionStart == 0) return true
             }
         }
         return false
@@ -57,9 +56,8 @@ internal fun MainActivity.moveLiveFocus(event: KeyEvent): Boolean {
     val index = list.indexOfChild(row)
     if (index in currentMatches.indices) {
         when (key) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> return if (heart) move(row) else
-                move(recovery) || move(playPauseButton) || move(controls.lastOrNull()) || move(favButton)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> return if (heart) true else move(row?.findViewWithTag<View>("favorite"))
+            KeyEvent.KEYCODE_DPAD_LEFT -> return if (heart) move(row) else true
+            KeyEvent.KEYCODE_DPAD_RIGHT -> return if (heart) move(recovery) || move(controls.firstOrNull()) || move(favButton) else move(row?.findViewWithTag<View>("favorite"))
             else -> {
                 val next = index + if (key == KeyEvent.KEYCODE_DPAD_UP) -1 else 1
                 if (next < 0) return move(if (clear.isShown) clear else channelSearchInput)
@@ -78,9 +76,9 @@ internal fun MainActivity.moveLiveFocus(event: KeyEvent): Boolean {
     val button = controls.indexOf(focus)
     if (button < 0 && focus !== favButton) return false
     when (key) {
-        KeyEvent.KEYCODE_DPAD_LEFT -> return if (button > 0) adjacent(controls, button, -1) else true
-        KeyEvent.KEYCODE_DPAD_RIGHT -> {
-            if (button >= 0 && button < controls.lastIndex) return adjacent(controls, button, 1)
+        KeyEvent.KEYCODE_DPAD_RIGHT -> return if (button >= 0 && button < controls.lastIndex) adjacent(controls, button, 1) else true
+        KeyEvent.KEYCODE_DPAD_LEFT -> {
+            if (button > 0) return adjacent(controls, button, -1)
             if (browseHidden) return move(backToTvButton)
             returnToChannelList()
             return true

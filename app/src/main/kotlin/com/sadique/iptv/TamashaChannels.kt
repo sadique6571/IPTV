@@ -29,12 +29,12 @@ internal object TamashaChannels {
         Definition("TV One", "tv-one-live", "https://cdn4.mjunoon.tv:8087/streamtest/129H/chunks.m3u8"),
         Definition("Madani Channel", "madani-channel-live", "https://streaming.madanichannel.tv/static/streaming-playlists/hls/b9790f10-cb0d-4e30-82bf-84a756234e58/master.m3u8"),
         Definition("Baby TV", "baby-tv-live"),
-        Definition("Discover Pakistan", "discover-pakistan-live", "http://116.90.120.149:8000/play/a0s8/index.m3u8"),
+        Definition("Discover Pakistan", "discover-pakistan-live", "https://livecdn.live247stream.com/discoverpakistan/web/playlist.m3u8"),
         Definition("Animal Planet", "animal-planet"),
         Definition("A1 TV", "a1-tv-live"),
         Definition("Play TV", "play-tv-live"),
         Definition("8XM", "8xm-live", "https://vodzong.mjunoon.tv:8087/streamtest/8XM-131/playlist.m3u8"),
-        Definition("Jalwa TV", "jalwa-tv-live", "http://116.90.120.149:8000/play/a0tv/index.m3u8"),
+        Definition("Jalwa TV", "jalwa-tv-live", "https://vodzong.mjunoon.tv:8087/streamtest/JalwaTV-135/live/135M/chunks.m3u8"),
     )
 
     private val bySlug = requested.associateBy { it.slug }
@@ -50,9 +50,10 @@ internal object TamashaChannels {
      * for the channel (9 of the 30 are Tamasha-only). Where an old
      * feed exists it plays first — Tamasha is slower on some networks —
      * and Tamasha is the fallback. */
-    fun isPrimary(slug: String): Boolean = bySlug[slug]?.oldUrl.isNullOrBlank()
+    fun isPrimary(slug: String): Boolean = slug == "green-entertainment" || bySlug[slug]?.oldUrl.isNullOrBlank()
     fun fallback(slug: String): String {
         val def = bySlug[slug] ?: return ""
+        if (slug == "green-entertainment") return def.oldUrl
         return if (def.oldUrl.isBlank()) "" else "tamasha://$slug"
     }
 }

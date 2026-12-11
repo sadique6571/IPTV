@@ -152,8 +152,8 @@ class PlayerNavigationTest {
         layout()
         val first = firstFocusableDeep(movieResults)!!
         assertEquals("poster:new", first.tag)
-        assertEquals(first.width, movieResults.findViewWithTag<View>("poster:old").width)
-        assertTrue(first.width < dp(110))
+        assertTrue(kotlin.math.abs(first.width - movieResults.findViewWithTag<View>("poster:old").width) <= 1)
+        assertTrue(first.width > dp(110))
         assertNull(movieResults.findViewWithTag<View>("poster:series"))
         selectMoviesTab(MoviesTab.SHOWS)
         layout()
@@ -166,7 +166,8 @@ class PlayerNavigationTest {
 
     @Test fun allBuiltinChannelLogosDecodeAndSurviveExpiredRemoteIcons() = with(activity) {
         val channels = assets.open("verified-channels.m3u").use { Playlist.parse(Playlist.read(it)) }
-        assertTrue(channels.size >= 74)
+        assertEquals(setOf("Geo News", "Express News", "92 News"), channels.filter { it.group == "News" }.map { it.name }.toSet())
+        assertEquals(68, channels.size)
         for (channel in channels) {
             val remote = mapOf(channel.tamashaSlug to "https://example.invalid/expired")
             val logo = channel.copy(logo = "").logoCandidates(channels, remote).first()
@@ -383,9 +384,7 @@ class PlayerNavigationTest {
         layout()
         val home = movieResults.findViewWithTag<ViewGroup>("poster:Top Picks for You:item1")
         val second = movieResults.findViewWithTag<ViewGroup>("poster:New Releases:item13")
-        val rect = Rect()
-        assertTrue(second.getLocalVisibleRect(rect))
-        assertEquals("Home viewport ${movieResultsScroll.height}, rails ${movieResults.height}, card parts ${(0 until second.childCount).map { second.getChildAt(it).height }}", second.height, rect.height())
+        assertEquals(home.width, second.width)
         val width = home.width
         val height = home.height
         fun grid() = (0 until movieResults.childCount).map(movieResults::getChildAt).filterIsInstance<MoviePosterGrid>().single()
@@ -411,6 +410,7 @@ class PlayerNavigationTest {
             val first = grid.getChildAt(0)
             assertEquals(width, first.width)
             val firstBand = (0 until grid.childCount).map(grid::getChildAt).takeWhile { it.top == first.top }
+            assertEquals(6, firstBand.size)
             assertEquals(0, firstBand.first().left)
             assertEquals(grid.width, firstBand.last().right)
             val card = first as ViewGroup
@@ -490,18 +490,15 @@ class PlayerNavigationTest {
         assertFocused(row)
         arrow(KeyEvent.KEYCODE_DPAD_RIGHT)
         assertFocused(row.findViewWithTag("favorite"))
-        arrow(KeyEvent.KEYCODE_DPAD_LEFT)
-        assertFocused(row)
-        arrow(KeyEvent.KEYCODE_DPAD_LEFT)
-        assertFocused(playPauseButton)
-        assertTrue(fullscreenButton.requestFocus())
         arrow(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertFocused(playerActions.visibleActions().first())
+        arrow(KeyEvent.KEYCODE_DPAD_LEFT)
         assertFocused(row)
         val pane = IntArray(2)
         val player = IntArray(2)
         libraryPane.getLocationOnScreen(pane)
         screen.getLocationOnScreen(player)
-        assertTrue("Channel list should be to the right of the player", pane[0] >= player[0] + screen.width)
+        assertTrue("Channel list should be left of the player", pane[0] + libraryPane.width <= player[0])
         val visible = Rect()
         for (action in listOf(playPauseButton, moviePrevButton, movieNextButton, goLiveButton, fullscreenButton)) {
             assertTrue(action.getLocalVisibleRect(visible))

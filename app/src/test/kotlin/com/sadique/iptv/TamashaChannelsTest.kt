@@ -34,8 +34,8 @@ class TamashaChannelsTest {
         // channels have no old link, so Tamasha stays primary.
         assertFalse(TamashaChannels.isPrimary("geo-entertainment-live"))
         assertEquals("tamasha://geo-entertainment-live", TamashaChannels.fallback("geo-entertainment-live"))
-        assertFalse(TamashaChannels.isPrimary("green-entertainment"))
-        assertEquals("tamasha://green-entertainment", TamashaChannels.fallback("green-entertainment"))
+        assertTrue(TamashaChannels.isPrimary("green-entertainment"))
+        assertEquals(TamashaChannels.definition("green-entertainment")!!.oldUrl, TamashaChannels.fallback("green-entertainment"))
         assertTrue(TamashaChannels.isPrimary("ary-news"))
         assertEquals("", TamashaChannels.fallback("ary-news"))
     }
