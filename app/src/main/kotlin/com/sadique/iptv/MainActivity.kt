@@ -1870,7 +1870,9 @@ class MainActivity : Activity() {
         if (moveTvMovieFocus(event) || moveLiveFocus(event)) return true
         val vertical = event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
         val watchingChannel = fullScreen && !moviesOpen && playingMovie == null && selected != null
-        if (vertical && watchingChannel && !controlsVisible) {
+        val navigatingSeekBar = controlsVisible && seekable && (currentFocus === seekBar ||
+            event.keyCode == KeyEvent.KEYCODE_DPAD_UP && playerActions.hasFocus())
+        if (vertical && watchingChannel && !navigatingSeekBar) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 stepChannel(if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1)
             }
