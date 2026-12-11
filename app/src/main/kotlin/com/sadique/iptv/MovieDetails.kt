@@ -1093,9 +1093,18 @@ internal class PlayerPopupMenu(private val activity: MainActivity, val anchor: V
     private val refreshExtras = mutableListOf<() -> Unit>()
     private var surface: ScrollView? = null
     private val box = activity.column().apply {
-        setBackgroundResource(R.drawable.dialog_surface)
-        setPadding(activity.dp(6), activity.dp(6), activity.dp(6), activity.dp(6))
-        minimumWidth = activity.dp(200)
+        setPadding(activity.dp(8), activity.dp(8), activity.dp(8), activity.dp(8))
+        minimumWidth = activity.dp(198)
+        val title = when (anchor) {
+            activity.movieCCButton -> "Subtitles"
+            activity.movieAudioButton -> "Audio"
+            activity.movieQualityButton -> "Quality"
+            else -> null
+        }
+        if (title != null) addView(activity.label(title, 13, cyan).apply {
+            setTypeface(null, Typeface.BOLD)
+            setPadding(activity.dp(10), activity.dp(4), activity.dp(10), activity.dp(4))
+        })
     }
 
     /** Extra content at the top (e.g. the CC live preview). */
@@ -1117,13 +1126,7 @@ internal class PlayerPopupMenu(private val activity: MainActivity, val anchor: V
             isClickable = true
             isFocusable = true
             setPadding(activity.dp(10), activity.dp(8), activity.dp(10), activity.dp(8))
-            setOnFocusChangeListener { _, hasFocus ->
-                animateFocusScale(this, hasFocus)
-                background = if (hasFocus) GradientDrawable().apply {
-                    setColor(0x2affffff.toInt())
-                    cornerRadius = activity.dp(componentRadiusDp).toFloat()
-                } else null
-            }
+            background = activity.overlayButtonBackground()
             addView(activity.label(text, 15, Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f))
             addView(check, LinearLayout.LayoutParams(-2, -2))
             setOnClickListener { onTap(); refresh() }
@@ -1142,13 +1145,7 @@ internal class PlayerPopupMenu(private val activity: MainActivity, val anchor: V
             isClickable = true
             isFocusable = true
             setPadding(activity.dp(10), activity.dp(8), activity.dp(10), activity.dp(8))
-            setOnFocusChangeListener { _, hasFocus ->
-                animateFocusScale(this, hasFocus)
-                background = if (hasFocus) GradientDrawable().apply {
-                    setColor(0x2affffff.toInt())
-                    cornerRadius = activity.dp(componentRadiusDp).toFloat()
-                } else null
-            }
+            background = activity.overlayButtonBackground()
             addView(activity.label(label, 15, Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f))
             valueView = activity.label(value(), 15, muted2)
             addView(valueView, LinearLayout.LayoutParams(-2, -2))
@@ -1224,11 +1221,19 @@ internal class PlayerPopupMenu(private val activity: MainActivity, val anchor: V
         val loc = IntArray(2)
         host.getLocationOnScreen(origin)
         anchor.getLocationOnScreen(loc)
-        val above = (loc[1] - origin[1] - gap).coerceAtLeast(1)
+        val bar = IntArray(2)
+        activity.overlayBar.getLocationOnScreen(bar)
+        val above = (minOf(bar[1], loc[1]) - origin[1] - gap).coerceAtLeast(1)
         val height = box.measuredHeight.coerceAtMost(above)
         val scroll = ScrollView(activity).apply {
             isFocusable = false
-            elevation = activity.dp(12).toFloat()
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xc547446f.toInt(), 0xcf191b39.toInt(), 0xd4101427.toInt())).apply {
+                cornerRadius = activity.dp(14).toFloat()
+                setStroke(activity.dp(1), 0x78b9ceff)
+            }
+            clipToOutline = true
+            elevation = activity.dp(9).toFloat()
             addView(box)
         }
         host.addView(scroll, FrameLayout.LayoutParams(width, height, Gravity.TOP or Gravity.LEFT).apply {

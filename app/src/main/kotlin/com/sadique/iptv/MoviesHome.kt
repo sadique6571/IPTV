@@ -44,7 +44,7 @@ internal fun MainActivity.renderMoviesHome() {
                     true
                 }
                 addView(posterTile(entry.posterUrl, entry.title, subjectId = entry.subjectId, isSeries = entry.isSeries,
-                    imageSize = dp(POSTER_HEIGHT_DP)), LinearLayout.LayoutParams(-1, dp(POSTER_HEIGHT_DP)))
+                    imageSize = if (isTv) dp(POSTER_HEIGHT_DP) else dp(240), portraitCard = true), LinearLayout.LayoutParams(-1, dp(POSTER_HEIGHT_DP)))
                 val titleLabel = label(entry.title, 12, textColor).apply {
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END

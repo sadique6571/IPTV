@@ -77,7 +77,7 @@ internal fun MainActivity.posterCard(movie: MovieBox.Movie, backgroundLoad: Bool
     }
     card.addView(
         posterTile(movie.posterUrl, movie.title, backgroundLoad, movie.subjectId, movie.isSeries, movie.year,
-            imageSize = posterHeight, deferLoad = deferPoster),
+            imageSize = if (isTv) posterHeight else dp(240), deferLoad = deferPoster, portraitCard = true),
         LinearLayout.LayoutParams(-1, posterHeight),
     )
     val titleLabel = TextView(this).apply {

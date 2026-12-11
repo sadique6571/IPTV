@@ -4,7 +4,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
@@ -78,6 +78,32 @@ class PlayerNavigationTest {
         showPlayerControls()
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(CONTROLS_HIDE_DELAY_MS + 1))
         assertEquals(View.VISIBLE, overlayBar.visibility)
+    }
+
+    @Test fun fullscreenControlsMeetBothSidesAndBottomAt720p() = with(activity) {
+        selected = Channel("Test", "General", "")
+        applyFullScreen(true)
+        showPlayerControls()
+        layout()
+        assertSame(screen, overlayBar.parent)
+        assertEquals(0, overlayBar.left)
+        assertEquals(screen.width, overlayBar.right)
+        assertEquals(screen.height, overlayBar.bottom)
+        assertEquals(0f, (overlayBar.background as GradientDrawable).cornerRadius, 0f)
+        assertTrue(overlayBar.paddingBottom > 0)
+
+        for (control in listOf(movieQualityButton, seekBackButton, seekForwardButton)) control.visibility = View.VISIBLE
+        layout()
+        fun midpoint(view: View): Float {
+            val pos = IntArray(2)
+            view.getLocationOnScreen(pos)
+            return (pos[0] + view.width / 2f) / screen.width
+        }
+        assertEquals(0.5f, midpoint(playPauseButton), 0.01f)
+        assertTrue(midpoint(movieQualityButton) < 0.25f)
+        assertTrue(midpoint(seekBackButton) < 0.42f)
+        assertTrue(midpoint(seekForwardButton) > 0.58f)
+        assertTrue(midpoint(fullscreenButton) > 0.9f)
     }
 
     @Test fun tvEmbedControlsFollowPlayback() = checkEmbedControls()
@@ -288,16 +314,22 @@ class PlayerNavigationTest {
         }
         val controls = listOf(fullscreenButton, movieQualityButton, seekBackButton)
         for (control in controls) {
-            val background = control.background
-            val shape = if (background is InsetDrawable) background.drawable!!.current else background.current
-            assertEquals(control.contentDescription.toString(), dp(4).toFloat(),
-                (shape as GradientDrawable).cornerRadius, 0f)
+            control.isPressed = false
+            control.clearFocus()
+            assertTrue(control.contentDescription.toString(), control.background.current is ColorDrawable)
+            assertEquals(android.graphics.Color.TRANSPARENT, (control.background.current as ColorDrawable).color)
+            val icon = when (control) {
+                is android.widget.ImageButton -> control.drawable
+                is android.widget.Button -> control.compoundDrawablesRelative[0]
+                else -> error("Unexpected player control")
+            }
+            assertNotNull(icon)
         }
     }
 
     @Test
     @Config(sdk = [35], qualifiers = "w390dp-h844dp-port-xxhdpi-finger")
-    fun phonePlayerUsesSmallCornersAcrossFullscreenRotation() = with(activity) {
+    fun phonePlayerKeepsBorderlessIconsAcrossFullscreenRotation() = with(activity) {
         assertFalse(isTv)
         assertPlayerCorners()
         fullscreenButton.performClick()
@@ -312,6 +344,27 @@ class PlayerNavigationTest {
         fullscreenButton.performClick()
         assertFalse(fullScreen)
         assertPlayerCorners()
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h640dp-port-mdpi-finger")
+    fun compactPhoneControlsFitInOneRow() = with(activity) {
+        assertFalse(isTv)
+        val strip = PlayerActionStrip(this)
+        val actions = List(11) { android.widget.ImageButton(this) }
+        strip.addActions(actions.take(3), actions.subList(3, 6), actions.drop(6), emptySet())
+        strip.measure(View.MeasureSpec.makeMeasureSpec(304, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        strip.layout(0, 0, strip.measuredWidth, strip.measuredHeight)
+        assertEquals(48, strip.height)
+        var right = 0
+        for (action in actions) {
+            assertEquals(0, action.top + (action.parent as View).top)
+            assertEquals(right, action.left + (action.parent as View).left)
+            assertTrue(action.width > 0)
+            right = action.right + (action.parent as View).left
+        }
+        assertEquals(strip.width, right)
     }
 
     @Test fun homeFitsTwoCompleteRailsAndTabsUseTheSameCardsWithVisibleFocus() = with(activity) {
@@ -437,10 +490,24 @@ class PlayerNavigationTest {
         assertFocused(row)
         arrow(KeyEvent.KEYCODE_DPAD_RIGHT)
         assertFocused(row.findViewWithTag("favorite"))
-        arrow(KeyEvent.KEYCODE_DPAD_RIGHT)
-        assertFocused(playPauseButton)
         arrow(KeyEvent.KEYCODE_DPAD_LEFT)
         assertFocused(row)
+        arrow(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertFocused(playPauseButton)
+        assertTrue(fullscreenButton.requestFocus())
+        arrow(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertFocused(row)
+        val pane = IntArray(2)
+        val player = IntArray(2)
+        libraryPane.getLocationOnScreen(pane)
+        screen.getLocationOnScreen(player)
+        assertTrue("Channel list should be to the right of the player", pane[0] >= player[0] + screen.width)
+        val visible = Rect()
+        for (action in listOf(playPauseButton, moviePrevButton, movieNextButton, goLiveButton, fullscreenButton)) {
+            assertTrue(action.getLocalVisibleRect(visible))
+            assertEquals(action.width, visible.width())
+            assertEquals(action.height, visible.height())
+        }
         backToTvButton.requestFocus()
         arrow(KeyEvent.KEYCODE_DPAD_DOWN)
         assertFocused(channelSearchInput)

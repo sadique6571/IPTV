@@ -5,6 +5,8 @@ Free online TV channels for Android TV / Google TV. Kotlin, AndroidX Media3
 
 ## Features
 
+- An indigo and cyan player on phone and TV. In fullscreen, the timeline spans the bottom of the picture. Captions and quality sit on the left, playback controls in the center, and fullscreen on the right.
+
 - 109 built-in channel entries (Pakistani drama, entertainment, news, sports,
   cricket) in `app/src/main/assets/verified-channels.m3u`
 - Media3 ExoPlayer playback: adaptive HLS/DASH, quality selection, playback

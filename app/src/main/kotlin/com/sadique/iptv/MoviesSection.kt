@@ -732,8 +732,15 @@ internal fun MainActivity.continueRow(entry: MovieStore.ContinueEntry): View {
  * prefetch pool so they never queue behind the visible posters. */
 internal fun MainActivity.posterTile(posterUrl: String, title: String, backgroundLoad: Boolean = false,
     subjectId: String = "", isSeries: Boolean = false, year: String = "", imageSize: Int = 320,
-    deferLoad: ((() -> Unit) -> Unit)? = null): View {
-    val tileView = FrameLayout(this)
+    deferLoad: ((() -> Unit) -> Unit)? = null, portraitCard: Boolean = false): View {
+    val tileView = object : FrameLayout(this) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val width = MeasureSpec.getSize(widthMeasureSpec)
+            val height = if (portraitCard && !isTv && width > 0)
+                MeasureSpec.makeMeasureSpec(width * 3 / 2, MeasureSpec.EXACTLY) else heightMeasureSpec
+            super.onMeasure(widthMeasureSpec, height)
+        }
+    }
     val initial = TextView(this).apply {
         text = title.take(1).uppercase()
         textSize = if (isTv) 22f else 20f
