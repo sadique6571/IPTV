@@ -199,7 +199,7 @@ internal fun Context.button(
     }
     background = StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused),
-            glassShape(componentRadiusDp, cyan, if (isTvDevice()) 3 else 2))
+            focusedButtonSurface(componentRadiusDp))
         // Pressed state: without it taps on a phone gave no feedback.
         addState(intArrayOf(android.R.attr.state_pressed), shape(glassHi, cyan, componentRadiusDp))
         addState(intArrayOf(), glassShape(componentRadiusDp))
@@ -247,7 +247,7 @@ internal fun Context.chip(value: String, iconRes: Int = 0, action: () -> Unit) =
         compoundDrawableTintList = ColorStateList.valueOf(muted)
     }
     background = StateListDrawable().apply {
-        addState(intArrayOf(android.R.attr.state_focused), glassShape(componentRadiusDp, cyan, 2))
+        addState(intArrayOf(android.R.attr.state_focused), focusedButtonSurface(componentRadiusDp))
         addState(intArrayOf(android.R.attr.state_selected), gradientPill(componentRadiusDp))
         addState(intArrayOf(android.R.attr.state_pressed), shape(glassHi, cyan, componentRadiusDp))
         addState(intArrayOf(), glassShape(componentRadiusDp))
@@ -274,7 +274,7 @@ internal fun Context.episodeNumberButton(value: String, action: () -> Unit) = Bu
     minimumHeight = dp(if (isTvDevice()) 48 else 44)
     setPadding(dp(10), dp(8), dp(10), dp(8))
     background = StateListDrawable().apply {
-        addState(intArrayOf(android.R.attr.state_focused), glassShape(componentRadiusDp, cyan, 2))
+        addState(intArrayOf(android.R.attr.state_focused), focusedButtonSurface(componentRadiusDp))
         addState(intArrayOf(android.R.attr.state_selected), gradientPill(componentRadiusDp))
         addState(intArrayOf(android.R.attr.state_pressed), shape(glassHi, cyan, componentRadiusDp))
         addState(intArrayOf(), glassShape(componentRadiusDp))
@@ -288,24 +288,20 @@ internal fun Context.episodeNumberButton(value: String, action: () -> Unit) = Bu
 }
 
 
-/** White text on the active (gradient) or focused filter, muted otherwise.
- * A chip with a vector icon keeps the icon the same color as the text;
- * harmless on buttons without a compound drawable. */
-/** Chip / nav-item text color, matching the background the state
- * list actually shows (v2.0.28): the selected state is the BRIGHT
- * cyan→blue gradient, so selected text must be DARK to read — white
- * on bright cyan washed out (the quality chip in the TV photo was
- * unreadable). Focused wins over selected in the state list (dark
- * glass + cyan ring), so focused text stays white. */
+/** Match the drawable state order even when focus changes without a layout pass. */
+private val filterForeground = ColorStateList(
+    arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()),
+    intArrayOf(Color.WHITE, Color.BLACK, muted),
+)
+
 internal fun refreshFilterText(view: Button) {
-    val color = when {
-        view.isFocused -> Color.WHITE
-        view.isSelected -> Color.BLACK
-        else -> muted
-    }
-    view.setTextColor(color)
-    view.compoundDrawableTintList = ColorStateList.valueOf(color)
+    view.setTextColor(filterForeground)
+    view.compoundDrawableTintList = filterForeground
 }
+
+private fun Context.focusedButtonSurface(radius: Int) =
+    if (isTvDevice()) shape(0xff132339.toInt(), cyan, radius, 3)
+    else glassShape(radius, cyan, 2)
 
 
 /** Subtle lift on focus (TV remote + keyboard): the focused item scales
@@ -330,7 +326,7 @@ internal fun Context.seekThumb() = GradientDrawable().apply {
 /** Channel-card background: glass at rest, the bright cyan→blue
  * gradient while this row is playing (v2.0.38, mockup). */
 internal fun Context.rowBackground(playing: Boolean) = StateListDrawable().apply {
-    addState(intArrayOf(android.R.attr.state_focused), glassShape(componentRadiusDp, cyan, 2))
+    addState(intArrayOf(android.R.attr.state_focused), focusedButtonSurface(componentRadiusDp))
     addState(intArrayOf(android.R.attr.state_pressed), shape(glassHi, cyan))
     addState(intArrayOf(), if (playing) shape(0xff19213b.toInt(), cyan) else glassShape())
 }
@@ -387,7 +383,7 @@ internal fun Context.gradientPill(radiusDp: Int = componentRadiusDp) =
 
 /** Glass background with a cyan focus ring (search pill). */
 internal fun Context.glassStateList(radiusDp: Int) = StateListDrawable().apply {
-    addState(intArrayOf(android.R.attr.state_focused), glassShape(radiusDp, cyan, 2))
+    addState(intArrayOf(android.R.attr.state_focused), focusedButtonSurface(radiusDp))
     addState(intArrayOf(android.R.attr.state_pressed), glassShape(radiusDp, strokeHi, 1))
     addState(intArrayOf(), glassShape(radiusDp))
 }
@@ -397,7 +393,7 @@ internal fun Context.glassStateList(radiusDp: Int) = StateListDrawable().apply {
  * item is a visible box, not transparent), bright gradient when
  * selected (active filter), cyan ring when D-pad focused. */
 internal fun Context.navItemBackground(radiusDp: Int = componentRadiusDp) = StateListDrawable().apply {
-    addState(intArrayOf(android.R.attr.state_focused), glassShape(radiusDp, cyan, 2))
+    addState(intArrayOf(android.R.attr.state_focused), focusedButtonSurface(radiusDp))
     addState(intArrayOf(android.R.attr.state_selected), gradientPill(radiusDp))
     addState(intArrayOf(android.R.attr.state_pressed), glassShape(radiusDp, strokeHi, 1))
     addState(intArrayOf(), glassShape(radiusDp))
@@ -436,7 +432,7 @@ internal fun Context.overlayButtonBackground(radiusDp: Int = componentRadiusDp) 
 }
 
 internal fun Context.rowChipBackground() = StateListDrawable().apply {
-    addState(intArrayOf(android.R.attr.state_focused), shape(glassHi, cyan))
+    addState(intArrayOf(android.R.attr.state_focused), focusedButtonSurface(componentRadiusDp))
     addState(intArrayOf(android.R.attr.state_pressed), shape(glassHi, cyan, strokeDp = 1))
     addState(intArrayOf(android.R.attr.state_selected), shape(teal, teal, strokeDp = 0))
     addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
