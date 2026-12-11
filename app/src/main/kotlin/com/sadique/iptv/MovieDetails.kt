@@ -1429,11 +1429,15 @@ internal fun MainActivity.restoreMoviePlayback(saved: Bundle?) {
 
 
 internal fun MainActivity.updateMovieTimes(position: Long, duration: Long) {
-    seekLabel.text = if (selected != null && isTv) {
-        val behind = (duration - position).coerceAtLeast(0L)
-        if (behind < 1_000L) "LIVE" else "−${formatTime(behind)}"
+    val elapsed = position.coerceAtLeast(0L)
+    val total = duration.coerceAtLeast(0L)
+    if (selected != null && isTv) {
+        val behind = (total - elapsed).coerceAtLeast(0L)
+        seekLabel.text = if (behind < 1_000L) "0:00" else "−${formatTime(behind)}"
+        durationLabel.text = "LIVE"
     } else {
-        "${formatTime(position.coerceAtLeast(0L))} / ${formatTime(duration.coerceAtLeast(0L))}"
+        seekLabel.text = formatTime(elapsed)
+        durationLabel.text = formatTime(total)
     }
 }
 
