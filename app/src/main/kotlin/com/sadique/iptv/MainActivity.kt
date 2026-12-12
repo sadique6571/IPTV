@@ -367,6 +367,8 @@ class MainActivity : Activity() {
     internal lateinit var movieSearchFilters: LinearLayout
     internal var movieSearchFilter = MovieSearchFilter.ALL
     internal var movieSearchResults = emptyList<MovieBox.Movie>()
+    internal var watchingHeroLatest = 0L
+    internal var watchingHeroId: String? = null
     internal var moviesReturnPosition: MovieBrowsePosition? = null
     internal var movieDetailsRequest = 0
     internal var movieStreamsRequest = 0
