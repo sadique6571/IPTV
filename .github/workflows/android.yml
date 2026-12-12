@@ -68,10 +68,11 @@ jobs:
               file="android-all-instrumented-$version.$ext"
               dest="$folder/$file"
               if [ -s "$dest" ]; then continue; fi
-              for repo in https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+              for repo in https://maven-central.storage-download.googleapis.com/maven2 https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
+                echo "Fetching $file from $repo"
                 url="$repo/$path/$file"
-                if curl -fsSL --retry 1 --max-time 120 "$url.sha1" -o "$dest.sha1" &&
-                   curl -fsSL --retry 1 --max-time 180 "$url" -o "$dest.part" &&
+                if curl -fsSL --connect-timeout 6 --max-time 12 "$url.sha1" -o "$dest.sha1" &&
+                   curl -fsSL --connect-timeout 8 --speed-limit 65536 --speed-time 12 --max-time 120 "$url" -o "$dest.part" &&
                    echo "$(cut -c1-40 "$dest.sha1")  $dest.part" | sha1sum -c -; then
                   mv "$dest.part" "$dest"
                   break
