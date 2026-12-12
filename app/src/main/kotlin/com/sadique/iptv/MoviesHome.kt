@@ -43,28 +43,34 @@ internal fun MainActivity.renderMoviesHome() {
                         }.show()
                     true
                 }
+                val info = if (isTv) column().apply {
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(dp(10), 0, dp(8), 0)
+                } else this
+                if (isTv) orientation = LinearLayout.HORIZONTAL
                 addView(posterTile(entry.posterUrl, entry.title, subjectId = entry.subjectId, isSeries = entry.isSeries,
-                    imageSize = if (isTv) resources.displayMetrics.widthPixels / 2 else dp(240), portraitCard = true), LinearLayout.LayoutParams(-1, dp(POSTER_HEIGHT_DP)))
-                val titleLabel = label(entry.title, 12, textColor).apply {
+                    imageSize = if (isTv) resources.displayMetrics.widthPixels / 2 else dp(240), portraitCard = !isTv), LinearLayout.LayoutParams(if (isTv) dp(148) else -1, dp(POSTER_HEIGHT_DP)))
+                if (isTv) addView(info, LinearLayout.LayoutParams(0, dp(POSTER_HEIGHT_DP), 1f))
+                val titleLabel = label(entry.title, if (isTv) 16 else 12, textColor).apply {
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 }
-                addView(titleLabel, LinearLayout.LayoutParams(-1, -2))
+                info.addView(titleLabel, LinearLayout.LayoutParams(-1, -2))
                 if (isTv) revealFocusedTitle(this, titleLabel)
-                addView(ProgressBar(this@renderMoviesHome, null, android.R.attr.progressBarStyleHorizontal).apply {
+                info.addView(ProgressBar(this@renderMoviesHome, null, android.R.attr.progressBarStyleHorizontal).apply {
                     max = 100
                     progress = (entry.progress * 100).toInt()
                     progressTintList = ColorStateList.valueOf(cyan)
                 }, LinearLayout.LayoutParams(-1, dp(5)))
                 val actionLabel = entry.actionLabel
-                addView(label(actionLabel, 12, textColor), LinearLayout.LayoutParams(-1, -2))
+                info.addView(label(actionLabel, 12, textColor), LinearLayout.LayoutParams(-1, -2))
                 val remaining = when {
                     entry.durationMs > 0 -> "${formatTime(entry.remainingMs)} left"
                     entry.positionMs > 0 -> formatTime(entry.positionMs)
                     else -> ""
                 }
                 if (remaining.isNotEmpty()) {
-                    addView(label(remaining, 12, muted), LinearLayout.LayoutParams(-1, -2))
+                    info.addView(label(remaining, 12, muted), LinearLayout.LayoutParams(-1, -2))
                 }
                 contentDescription = listOf(entry.title, actionLabel, remaining).filter { it.isNotEmpty() }.joinToString(", ")
             }
@@ -88,9 +94,19 @@ internal fun MainActivity.renderMoviesHome() {
             cards.addView(item)
         }
         bands += posters
-        movieResults.addView(posterScroller(cards), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+        movieResults.addView(posterScroller(cards, resume = true), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
     }
-    for ((title, titles) in listOf("Top Picks for You" to movieFeedRecommended, "New Releases" to movieFeedNew, "Favorites" to favorites)) {
+    val sections = buildList {
+        add("Top Picks for You" to movieFeedRecommended)
+        if (movieFeedLoaded) {
+            add("Pakistani Dramas" to (listOf(mittiMovie()) + dramaCatalog.shows).distinctBy { titleKey(it.title) })
+            add("Trending" to trendingTitles)
+            add("Popular Movies" to movieFeedRecommended.filterNot { it.isSeries }.take(18))
+        }
+        add("New Releases" to movieFeedNew)
+        add("Favorites" to favorites)
+    }
+    for ((title, titles) in sections) {
         if (titles.isNotEmpty()) {
             movieResults.addView(buildMoviesRail(title, titles, bands), LinearLayout.LayoutParams(-1, -2).apply {
                 bottomMargin = dp(4)

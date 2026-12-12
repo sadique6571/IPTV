@@ -123,7 +123,25 @@ internal class PlayerController(
     private var triedHlsFallback = false
     private val retryHandler = Handler(Looper.getMainLooper())
 
+    private val captionHandler = Handler(Looper.getMainLooper())
+    private var delayedCaptions: androidx.media3.ui.SubtitleView? = null
+
+    private fun clearCaptionQueue() {
+        captionHandler.removeCallbacksAndMessages(null)
+        delayedCaptions?.setCues(emptyList())
+    }
+
     private val playerListener = object : Player.Listener {
+        override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
+            if (context.captionDelay == 0L) return
+            captionHandler.postDelayed({ delayedCaptions?.setCues(cueGroup.cues) }, context.captionDelay)
+        }
+
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo, reason: Int) {
+            clearCaptionQueue()
+        }
+
         override fun onRenderedFirstFrame() {
             firstFrameStartedAt?.let { start ->
                 val now = android.os.SystemClock.elapsedRealtime()
@@ -293,16 +311,20 @@ internal class PlayerController(
      * whenever a new PlayerView is created, and whenever the size or
      * background changes. */
     fun applySubtitleStyle() {
-        val view = playerView?.subtitleView ?: return
+        val original = playerView?.subtitleView ?: return
+        val delayed = context.captionDelay > 0
+        original.visibility = if (delayed) android.view.View.GONE else android.view.View.VISIBLE
+        delayedCaptions?.visibility = if (delayed) android.view.View.VISIBLE else android.view.View.GONE
+        val view = if (delayed) delayedCaptions ?: return else original
         val backgroundOn = subtitleBackground
         view.setStyle(
             CaptionStyleCompat(
-                Color.WHITE,
+                context.captionColor(),
                 if (backgroundOn) 0x99000000.toInt() else Color.TRANSPARENT,
                 Color.TRANSPARENT,
                 if (backgroundOn) CaptionStyleCompat.EDGE_TYPE_NONE
                 else CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
-                Color.BLACK, null,
+                Color.BLACK, context.captionFont(),
             ),
         )
         view.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, subtitleSizeSp)
@@ -371,6 +393,7 @@ internal class PlayerController(
         currentUrl = url
         retryCount = 0
         triedHlsFallback = false
+        clearCaptionQueue()
         currentSubtitleConfig = subtitle
         rateLimitRetries = 0
         ensurePlayer(live)
@@ -610,6 +633,8 @@ internal class PlayerController(
     fun selectTrack(option: VideoOption?) {
         val selector = trackSelector ?: return
         val params = selector.buildUponParameters()
+            .setMaxVideoSize(Int.MAX_VALUE, if (option == null && context.dataSaver) 720 else Int.MAX_VALUE)
+            .setMaxVideoBitrate(if (option == null) MAX_VIDEO_BITRATE else Int.MAX_VALUE)
         if (option == null) {
             params.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
         } else {
@@ -660,6 +685,8 @@ internal class PlayerController(
             view.player = null
             screen.removeView(view)
         }
+        clearCaptionQueue()
+        delayedCaptions = null
         playerView = null
         currentUrl = null
         currentSubtitleConfig = null
@@ -696,8 +723,8 @@ internal class PlayerController(
             if (live) BUFFER_FOR_PLAYBACK_MS else MOVIE_BUFFER_FOR_PLAYBACK_MS
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                MIN_BUFFER_MS, MAX_BUFFER_MS,
-                bufferForPlaybackMs, BUFFER_AFTER_REBUFFER_MS,
+                if (context.leanMemory) 15000 else MIN_BUFFER_MS, if (context.leanMemory) 30000 else MAX_BUFFER_MS,
+                bufferForPlaybackMs, if (context.dataSaver) 6500 else BUFFER_AFTER_REBUFFER_MS,
             )
             .build()
         // Timeouts (v2.0.36): ExoPlayer's defaults are 8s/8s — a dead
@@ -741,6 +768,9 @@ internal class PlayerController(
             // (nothing inside it is reachable) — the on-video overlay
             // controls are the navigation path, not the surface.
             isFocusable = false
+        }
+        delayedCaptions = androidx.media3.ui.SubtitleView(context).also {
+            playerView?.addView(it, FrameLayout.LayoutParams(-1, -1))
         }
         screen.addView(playerView, 0, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         // Netflix-style subtitles (no black box, smaller text, close to

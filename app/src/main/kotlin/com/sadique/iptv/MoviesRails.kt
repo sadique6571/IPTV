@@ -83,7 +83,7 @@ internal fun MainActivity.posterCard(movie: MovieBox.Movie, backgroundLoad: Bool
     val titleLabel = TextView(this).apply {
         text = movie.title
         includeFontPadding = false
-        textSize = 12f
+        textSize = if (isTv) 14f else 12f
         setTypeface(null, Typeface.BOLD)
         setTextColor(textColor)
         maxLines = 1
@@ -112,6 +112,11 @@ internal fun revealFocusedTitle(card: View, title: TextView) {
     card.setOnFocusChangeListener { _, focused ->
         title.ellipsize = if (focused) TextUtils.TruncateAt.MARQUEE else TextUtils.TruncateAt.END
         title.isSelected = focused
+        val art = (card as? android.view.ViewGroup)?.getChildAt(0)
+        if (art != null && card.tag?.toString()?.startsWith("poster:") == true) {
+            val scale = if (focused) 1.05f else 1f
+            art.animate().scaleX(scale).scaleY(scale).setDuration(130).start()
+        }
     }
 }
 

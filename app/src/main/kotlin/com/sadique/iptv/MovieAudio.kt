@@ -55,7 +55,7 @@ private fun MainActivity.switchMovieDub(movie: MovieBox.Movie, dub: MovieBox.Dub
         runOnUiThread {
             if (request != audioRequest || playingMovie !== movie || isDestroyed || isFinishing) return@runOnUiThread
             val controller = playerController ?: return@runOnUiThread
-            val stream = streams.firstOrNull { it.resolution == selectedQuality } ?: streams.firstOrNull()
+            val stream = preferredStream(streams, selectedQuality) ?: streams.firstOrNull()
             if (stream == null) {
                 toast("Is zubaan ka link dastiyab nahi hai.")
                 return@runOnUiThread

@@ -150,7 +150,7 @@ internal fun MainActivity.renderMittiDeBawaySection() {
     refreshMittiEpisodesInBackground()
 }
 
-private fun MainActivity.mittiMovie() = MovieBox.Movie(
+internal fun MainActivity.mittiMovie() = MovieBox.Movie(
     subjectId = MittiDeBawayStore.SUBJECT_ID,
     title = "Mitti De Baway",
     year = "2026",
@@ -395,6 +395,7 @@ internal fun MainActivity.playMittiEpisode(episode: MittiDeBawayStore.Episode, p
     currentMovieStreams = emptyList()
     currentSubtitle = null
     playingDubs = emptyList()
+    mittiQuality = if (dataSaver) "720p" else "1080p"
     subtitlesEnabled = true
     status.text = "Green TV se episode load ho raha hai…"
     playPauseButton.setImageResource(R.drawable.ic_pause)

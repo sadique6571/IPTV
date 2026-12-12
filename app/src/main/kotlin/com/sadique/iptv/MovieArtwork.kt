@@ -22,7 +22,7 @@ internal fun MainActivity.recoverPoster(view: ImageView, failed: String, id: Str
         val url = alternate
         prefs.edit().putString(cacheKey, url).apply()
         runOnUiThread {
-            if (!isDestroyed && view.tag == failed) LogoLoader.load(this, url, view, 320, background = true) {
+            if (!isDestroyed && view.tag == failed) LogoLoader.load(this, url, view, if (isTv) 600 else 320, background = true) {
                 prefs.edit().remove(cacheKey).apply()
             }
         }

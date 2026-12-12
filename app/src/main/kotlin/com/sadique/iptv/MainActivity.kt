@@ -125,13 +125,13 @@ class MainActivity : Activity() {
     internal lateinit var networkLabel: TextView
     private val networkTickRunnable = object : Runnable {
         override fun run() {
-            if (::networkLabel.isInitialized) {
+            if (::networkLabel.isInitialized && viewing.showUsage) {
                 networkLabel.text = NetworkUsage.tick(this@MainActivity)
             }
             mainHandler.postDelayed(this, 1000)
         }
     }
-    private lateinit var playerPane: LinearLayout
+    internal lateinit var playerPane: LinearLayout
     // The split container (browse pane + player pane). Kept as a field
     // so onConfigurationChanged can re-lay it out on rotation without
     // recreating the activity (see applyOrientationLayout).
@@ -406,6 +406,7 @@ class MainActivity : Activity() {
     internal val posterMetadata by lazy { MovieBox(applicationContext) }
     internal val catalogWorker = Executors.newSingleThreadExecutor()
     internal var movieFeedNew = emptyList<MovieBox.Movie>()
+    internal var trendingTitles = emptyList<MovieBox.Movie>()
     internal var movieFeedRecommended = emptyList<MovieBox.Movie>()
     internal var movieCatalog = emptyList<MovieBox.Movie>()
     internal var movieFeedLoaded = false
@@ -432,6 +433,7 @@ class MainActivity : Activity() {
     // isLandscape is refreshed in onConfigurationChanged; rotation no
     // longer recreates the activity (configChanges in the manifest), so
     // the player keeps playing across a rotation (v2.0.27).
+    internal val viewing by lazy { Viewing(this) }
     internal var isTv = false
     internal var isLandscape = false
     internal val filterChips = mutableMapOf<String, Button>()
@@ -566,8 +568,9 @@ class MainActivity : Activity() {
         headerBar.addView(networkLabel, LinearLayout.LayoutParams(0, -2, 1f).apply {
             marginStart = dp(6)
         })
+        networkLabel.visibility = if (viewing.showUsage) View.VISIBLE else View.INVISIBLE
         if (isTv) {
-            headerBar.addView(label(UpdateChecker.installedVersionLabel(this), 13, textColor),
+            headerBar.addView(viewing.clock(),
                 LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
         }
         headerBar.addView(ImageButton(this).apply {
@@ -879,6 +882,7 @@ class MainActivity : Activity() {
                         // (onStopTrackingTouch) — a tap on the bar also
                         // ends there, so tap-to-jump still works.
                         updateMovieTimes(progress * 1000L, movieDurationMs())
+                        viewing.preview(progress * 1000L)
                     }
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar) {
@@ -939,9 +943,9 @@ class MainActivity : Activity() {
         }
         fullscreenButton.setPadding(dp(11), dp(11), dp(11), dp(11))
         playerActions = PlayerActionStrip(this)
-        playerActions.addActions(listOf(movieCCButton, movieQualityButton, movieAudioButton),
-            listOf(seekBackButton, playPauseButton, seekForwardButton),
-            listOf(movieStopButton, moviePrevButton, movieNextButton, goLiveButton, fullscreenButton),
+        playerActions.addActions(listOf(movieQualityButton, movieAudioButton, movieCCButton),
+            listOf(moviePrevButton, seekBackButton, playPauseButton, seekForwardButton, movieNextButton),
+            listOf(movieStopButton, goLiveButton, fullscreenButton),
             setOf(movieQualityButton, goLiveButton))
         overlayBar.addView(playerActions, LinearLayout.LayoutParams(-1, -2))
         screen.addView(overlayBar, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
@@ -986,7 +990,8 @@ class MainActivity : Activity() {
             setPadding(dp(8), 0, dp(8), 0)
         }
         topBar.addView(topBackButton)
-        topBar.addView(topTitleLabel)
+        topBar.addView(topTitleLabel, LinearLayout.LayoutParams(0, -2, 1f))
+        if (isTv) topBar.addView(viewing.clock().apply { tag = "playerClock" })
         screen.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         // Demo UI: Up Next card — appears in the last 20s of a series
         // episode; auto-plays the next episode after a 10s countdown.
@@ -1193,6 +1198,7 @@ class MainActivity : Activity() {
                     if (!isDestroyed) {
                         playPauseButton.setImageResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
                         if (isPlaying && playerController?.isTimeShifting != true) {
+                            selected?.let { viewing.remember(it) }
                             switchingLiveBackup = false
                             status.text = ""
                         }
@@ -1258,6 +1264,7 @@ class MainActivity : Activity() {
                 if (isDestroyed || isFinishing) return@runOnUiThread
                 cricketEvents = bundledEvents
                 verifiedChannels = loaded.first
+                viewing.checkChannels(verifiedChannels)
                 imported = loaded.second
                 populate()
                 if (!moviesOpen && currentFocus == null) list.getChildAt(0)?.requestFocus()
@@ -1445,7 +1452,7 @@ class MainActivity : Activity() {
                 // The browse pane stays hidden while a movie plays.
                 updateBrowseVisibility()
                 rootView.setPadding(rootPaddingPx, dp(10), rootPaddingPx, dp(12))
-                playerPane.setPadding(0, 0, paneGapPx, 0)
+                playerPane.setPadding(paneGapPx, 0, 0, 0)
             }
             return
         }
@@ -1523,6 +1530,7 @@ class MainActivity : Activity() {
 
     private fun showHeaderMenu(anchor: View) {
         val actions = buildList<Triple<Int, String, () -> Unit>> {
+            add(Triple(R.drawable.ic_player_quality, "Viewing settings") { viewing.settings() })
             if (!isTv || !moviesOpen) add(Triple(R.drawable.ic_list, if (browseHidden) "Show List" else "Hide List") {
                 if (browseHidden && isTv) returnToChannelList() else {
                     browseHidden = !browseHidden
@@ -1579,7 +1587,7 @@ class MainActivity : Activity() {
                 .coerceIn(dp(if (isTv) 250 else 205), dp(if (isTv) 420 else 335))
             libraryPane.layoutParams = LinearLayout.LayoutParams(if (isTv && moviesOpen) -1 else width, -1)
             playerPane.layoutParams = LinearLayout.LayoutParams(0, -1, 1f)
-            screen.layoutParams = LinearLayout.LayoutParams(-1, -1)
+            screen.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
         } else {
             playerPane.layoutParams = LinearLayout.LayoutParams(-1, -2)
             libraryPane.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
@@ -1668,6 +1676,7 @@ class MainActivity : Activity() {
     @Deprecated("The document picker delivers its result through this Android callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (viewing.result(requestCode, resultCode, data)) return
         val uri = data?.data ?: return
         if (requestCode == 41 && resultCode == RESULT_OK) importPlaylist({
             contentResolver.openInputStream(uri)?.use { Playlist.parse(Playlist.read(it)) }
@@ -1721,6 +1730,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        viewing.close()
         mainHandler.removeCallbacks(mittiFeedRefreshRunnable)
         playerMenu?.dismiss(false)
         // Never leak the update download dialog across a rotation/destroy.
@@ -2039,7 +2049,7 @@ class MainActivity : Activity() {
 internal enum class BrowseLevel { CATEGORIES, CHANNELS }
 
 internal const val AUTO_REFRESH_AFTER_MS = 24 * 60 * 60 * 1000L
-internal const val CONTROLS_HIDE_DELAY_MS = 3000L
+internal const val CONTROLS_HIDE_DELAY_MS = 4000L
 internal const val STATE_MOVIE_URL = "movie_url"
 internal const val STATE_MOVIE_TITLE = "movie_title"
 internal const val STATE_MOVIE_POS = "movie_pos"

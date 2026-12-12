@@ -68,7 +68,7 @@ internal class PlayerActionStrip(context: Context) : ViewGroup(context) {
             else -> 3
         }
         val room = if (rows == 1) centerRoom else width
-        val spread = if (expanded) (width * 0.30f).toInt() else minTransport
+        val spread = if (expanded) (width * 0.46f).toInt() else minTransport
         transport.measure(MeasureSpec.makeMeasureSpec(spread.coerceIn(minTransport, maxOf(room, minTransport)), MeasureSpec.EXACTLY), free)
         rowHeight = maxOf(start.measuredHeight, transport.measuredHeight, end.measuredHeight)
         setMeasuredDimension(width, resolveSize(rowHeight * rows, heightMeasureSpec))

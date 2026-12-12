@@ -91,6 +91,7 @@ internal fun MainActivity.seekMovieBy(deltaMs: Long) {
     } else {
         (controller.position() + deltaMs).coerceAtLeast(0L)
     }
+    viewing.preview(target)
     controller.seekTo(target)
     showSeekIndicator(deltaMs)
     if (duration > 0) {
@@ -138,7 +139,7 @@ internal fun MainActivity.resumeMovie(entry: MovieStore.ContinueEntry, fullscree
                 if (fromDetails) movieResumeButton.isEnabled = true
                 // firstOrNull, never first(): an empty stream list used
                 // to throw on the UI thread and crash the app.
-                val stream = streams.firstOrNull { it.resolution == entry.quality }
+                val stream = preferredStream(streams, entry.quality)
                     ?: streams.firstOrNull()
                 if (stream == null) {
                     message.text = "Resume nahi ho saka: koi playable link nahi mila."
@@ -771,7 +772,7 @@ private fun MainActivity.showMovieStreams(
     // Quality is picked in the player (Quality chip), not in the
     // details — there is no quality row here. Best quality is the
     // default; the in-player dialog can switch it while playing.
-    selectedQuality = resolutions.firstOrNull() ?: 0
+    selectedQuality = preferredStream(streams, resolutions.firstOrNull() ?: 0)?.resolution ?: 0
     // The file size again (v2.0.2 showed it, v2.0.4 lost it): the
     // best stream's size, e.g. "Stream ready hai · 282 MB — Play dabayein."
     val best = streams.firstOrNull { it.resolution == selectedQuality } ?: streams.first()
@@ -784,7 +785,8 @@ internal fun MainActivity.playSelectedMovie() {
     val details = currentMovieDetails ?: return
     val streams = currentMovieStreams
     if (streams.isEmpty()) return
-    val stream = streams.firstOrNull { it.resolution == selectedQuality } ?: streams.first()
+    val stream = preferredStream(streams, selectedQuality) ?: streams.first()
+    selectedQuality = stream.resolution
     // The played subject is the SELECTED DUB (a dub is a different
     // subject with its own files) — Continue Watching must resume the
     // same audio the user actually played, not the original.
@@ -888,7 +890,7 @@ internal fun MainActivity.playMovieStream(
     // If the file server refuses the first URL (rate limit / dead link),
     // the player tries this one before giving up.
     val backups = currentMovieStreams.takeIf { streams -> streams.any { it.url == url } }
-        .orEmpty().filter { it.url != url }.sortedByDescending {
+        .orEmpty().filter { it.url != url && (!dataSaver || it.resolution <= 720) }.sortedByDescending {
             it.codec.contains("avc", true) || it.codec.contains("264")
         }
     playerController?.play(url, headers, movieAlternates = backups, subtitle = subtitleConfig,
@@ -1272,6 +1274,8 @@ internal fun MainActivity.showSubtitlePopup(anchor: View) {
     lateinit var preview: TextView
     popup.onRefresh = {
         preview.textSize = subtitleSizeSp
+        preview.setTextColor(captionColor())
+        preview.typeface = captionFont()
         preview.background = if (subtitleBackground) GradientDrawable().apply {
             setColor(0x99000000.toInt())
             cornerRadius = dp(componentRadiusDp).toFloat()
@@ -1300,6 +1304,7 @@ internal fun MainActivity.showSubtitlePopup(anchor: View) {
         subtitleSizeSp = size
         playerController?.setSubtitleSize(size)
     }
+    viewing.captionOptions(popup)
     popup.row("Black background", { subtitleBackground }) {
         subtitleBackground = !subtitleBackground
         playerController?.applySubtitleBackground(subtitleBackground)
@@ -1370,7 +1375,8 @@ private fun MainActivity.playAdjacentStreams(
 ) {
     if (streams.isEmpty()) return
     currentMovieStreams = streams
-    val stream = streams.firstOrNull { it.resolution == selectedQuality } ?: streams.first()
+    val stream = preferredStream(streams, selectedQuality) ?: streams.first()
+    selectedQuality = stream.resolution
     selectedSeason = season
     selectedEpisode = target
     selectedQuality = stream.resolution

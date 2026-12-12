@@ -406,7 +406,7 @@ internal fun MainActivity.channelRow(channel: Channel): View {
         // applyControlVisibility re-syncs it on every playback change.
         nextFocusRightId = firstOverlayControlId()
     }
-    val tileSize = dp(if (isTv) 34 else 44)
+    val tileSize = dp(if (isTv) 40 else 44)
     val tileView = FrameLayout(this)
     // Round icon tile (v2.0.37): the logo (or its letter tile) shows
     // as a round icon, like the approved TV mockup.
@@ -451,7 +451,7 @@ internal fun MainActivity.channelRow(channel: Channel): View {
     }
     texts.addView(nameView)
     val category = channel.group
-    if (category.isNotEmpty()) {
+    if (!isTv && category.isNotEmpty()) {
         texts.addView(TextView(this).apply {
             text = category
             textSize = 12f
@@ -498,6 +498,13 @@ internal fun MainActivity.channelRow(channel: Channel): View {
     row.addView(heart, LinearLayout.LayoutParams(heartSize, heartSize).apply {
         marginStart = dp(8)
     })
+    if (isTv) row.setOnFocusChangeListener { _, focused ->
+        row.background = if (focused) gradientPill() else rowBackground(selected?.key == channel.key)
+        nameView.setTextColor(if (focused) Color.BLACK else Color.WHITE)
+        nameView.ellipsize = if (focused) TextUtils.TruncateAt.MARQUEE else TextUtils.TruncateAt.END
+        nameView.isSelected = focused
+        heart.setTextColor(if (focused) Color.BLACK else if (store.isFavorite(channel)) magenta else Color.WHITE)
+    }
     return row
 }
 
@@ -608,6 +615,9 @@ internal fun MainActivity.updatePlayingBadge(badge: TextView) {
     val hasVideo = liveRowHeight > 0
     val resolution = liveRowHeight.toString() + "p"
     badge.text = if (hasVideo) resolution else "▶"
+    if (isTv && badge.compoundDrawables[0] == null) {
+        badge.setCompoundDrawables(Equalizer(this).apply { setBounds(0, 0, dp(16), dp(16)) }, null, null, null)
+    }
     badge.contentDescription = if (hasVideo) "Current channel, $resolution" else "Current channel"
     badge.background = if (hasVideo) shape(cyan, cyan) else null
     badge.setTextColor(if (hasVideo) Color.BLACK else cyan)
@@ -620,11 +630,11 @@ internal fun MainActivity.markPlayingRow() {
     next?.findViewWithTag<TextView>("eq")?.let { updatePlayingBadge(it) }
     if (highlightedRow === next) return
     highlightedRow?.apply {
-        background = rowBackground(false)
+        if (!hasFocus() || !isTv) background = rowBackground(false)
         findViewWithTag<View>("eq")?.visibility = View.GONE
     }
     next?.apply {
-        background = rowBackground(true)
+        if (!hasFocus() || !isTv) background = rowBackground(true)
         findViewWithTag<View>("eq")?.visibility = View.VISIBLE
     }
     highlightedRow = next

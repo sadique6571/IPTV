@@ -755,7 +755,12 @@ internal fun MainActivity.posterTile(posterUrl: String, title: String, backgroun
     }
     tileView.addView(poster, FrameLayout.LayoutParams(-1, -1))
     val load = {
-        LogoLoader.load(this, posterUrl, poster, imageSize, backgroundLoad) {
+        LogoLoader.load(this, posterUrl, poster, imageSize, backgroundLoad, onLoaded = {
+            val width = poster.drawable?.intrinsicWidth ?: 0
+            if (isTv && width in 1..95 && !isDestroyed && subjectId.isNotEmpty()) {
+                recoverPoster(poster, posterUrl, subjectId, title, isSeries, year)
+            }
+        }) {
             if (!isDestroyed && subjectId.isNotEmpty()) recoverPoster(poster, posterUrl, subjectId, title, isSeries, year)
         }
     }

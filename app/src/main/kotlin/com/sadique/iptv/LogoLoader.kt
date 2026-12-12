@@ -55,7 +55,8 @@ internal object LogoLoader {
             memoryCache?.let { return it }
             val activityManager = context.getSystemService(ActivityManager::class.java)
             val memoryClassMb = activityManager?.memoryClass ?: 128
-            val cacheBytes = (memoryClassMb / 8).coerceIn(MIN_CACHE_MB, MAX_CACHE_MB) * 1024 * 1024
+            val cacheMb = if (context.leanMemory) (memoryClassMb / 10).coerceIn(10, 24) else (memoryClassMb / 8).coerceIn(MIN_CACHE_MB, MAX_CACHE_MB)
+            val cacheBytes = cacheMb * 1024 * 1024
             return object : LruCache<String, Bitmap>(cacheBytes) {
                 override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
             }.also { memoryCache = it }

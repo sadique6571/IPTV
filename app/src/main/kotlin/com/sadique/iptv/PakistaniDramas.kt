@@ -8,7 +8,7 @@ import org.json.JSONObject
  * details screen solely to migrate favorites from earlier builds. */
 internal class PakistaniDramas(context: Context) {
     private val prefs = context.getSharedPreferences("moviebox_pk_series_v1", Context.MODE_PRIVATE)
-    @Volatile var shows = (readCache() + darENijaat).distinctBy { it.subjectId }.latestFirst()
+    @Volatile var shows = (readCache() + darENijaat).distinctBy { it.subjectId }.sortedByDescending { it.subjectId == darENijaat.subjectId || it.title.contains("[Urdu]", true) }.distinctBy { titleKey(it.title) to it.year }.latestFirst()
         private set
 
     @Synchronized fun refresh(box: MovieBox): Boolean {
@@ -27,7 +27,7 @@ internal class PakistaniDramas(context: Context) {
         }
         prefs.edit().putInt("offset", (offset + 4) % collection.size).apply()
         if (fresh.isEmpty()) return false
-        val updated = (fresh + shows).distinctBy { it.subjectId }.latestFirst()
+        val updated = (fresh + shows).distinctBy { it.subjectId }.sortedByDescending { it.subjectId == darENijaat.subjectId || it.title.contains("[Urdu]", true) }.distinctBy { titleKey(it.title) to it.year }.latestFirst()
         val rows = JSONArray()
         updated.forEach { m -> rows.put(JSONObject().put("id", m.subjectId).put("title", m.title)
             .put("poster", m.posterUrl).put("year", m.year).put("date", m.releaseDate).put("channel", m.channelName)) }

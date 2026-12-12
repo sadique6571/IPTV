@@ -67,6 +67,7 @@ import java.util.concurrent.Executors
 private const val TAMASHA_STARTUP_MS = 15_000L
 
 internal fun MainActivity.showLiveBackupMessage() {
+    viewing.usingBackup = true
     switchingLiveBackup = true
     status.text = "Backup par switch ho raha hai…"
 }
@@ -121,6 +122,7 @@ internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true, resta
     saveMovieProgress()
     stopWeb()
     selected = channel
+    viewing.usingBackup = false
     playingMovie = null
     playingMittiEpisode = null
     playingMovieUrl = null
@@ -158,12 +160,13 @@ internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true, resta
         else -> {
             status.text = "Connecting to stream…"
             val preferred = getSharedPreferences("iptv_live_quality", Context.MODE_PRIVATE)
-                .getString(channel.qualityPreferenceKey(), null)
+                .getString(channel.qualityPreferenceKey(), null)?.takeUnless { dataSaver && (it.substringBefore(':').toIntOrNull() ?: 0) > 720 }
             playerController?.setLiveCaptions(liveCaptions)
-            if (channel.tamashaSlug.isNotBlank() && channel.tamashaPrimary) {
+            val live = viewing.source(channel)
+            if (live.tamashaSlug.isNotBlank() && live.tamashaPrimary) {
                 playerController?.stop()
                 val request = playbackRequest
-                val fallback = channel.fallbackUrl.takeIf { it.isNotBlank() && !it.startsWith("tamasha://") }
+                val fallback = live.fallbackUrl.takeIf { it.isNotBlank() && !it.startsWith("tamasha://") }
                 val deadline = android.os.SystemClock.elapsedRealtime() + TAMASHA_STARTUP_MS
                 var resolved = false
                 fun stillCurrent() = !isDestroyed && !stoppedForBackground &&
@@ -203,8 +206,8 @@ internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true, resta
             } else {
                 val tamashaBackup = channel.tamashaSlug.isNotBlank()
                 playerController?.play(
-                    channel.url, live = true,
-                    backup = if (tamashaBackup) channel.fallbackUrl.takeIf(String::isNotBlank) else channelBackups[channel.key],
+                    live.url, live = true,
+                    backup = if (tamashaBackup) live.fallbackUrl.takeIf(String::isNotBlank) else channelBackups[channel.key],
                     liveQuality = preferred,
                     backupMessage = if (tamashaBackup) {
                         if (channel.tamashaSlug == "geo-entertainment-live") "Geo ka 720p link nahi chala — Tamasha stream try kar raha hoon"
@@ -274,8 +277,13 @@ internal fun MainActivity.applyControlVisibility() {
     val episode = playingEpisodeEpisode
     val showPrev = movie && (adjacentEpisode(playingSeriesSeasons, playingEpisodeSeason, episode, -1) != null ||
         (playingEpisodeSeason > 0 && episode > 1 && playingSeriesSeasons.none { it.number == playingEpisodeSeason }))
-    moviePrevButton.visibility = if (channel || showPrev) View.VISIBLE else View.GONE
-    movieNextButton.visibility = if (channel || movie && nextMovieEpisode() != null) View.VISIBLE else View.GONE
+    moviePrevButton.visibility = if (channel || showPrev || (isTv && movie && episode > 0)) View.VISIBLE else View.GONE
+    moviePrevButton.isEnabled = channel || showPrev
+    moviePrevButton.alpha = if (moviePrevButton.isEnabled) 1f else 0.35f
+    val showNext = channel || movie && nextMovieEpisode() != null
+    movieNextButton.visibility = if (showNext || (isTv && movie && episode > 0)) View.VISIBLE else View.GONE
+    movieNextButton.isEnabled = showNext
+    movieNextButton.alpha = if (showNext) 1f else 0.35f
     moviePrevButton.contentDescription = if (channel) "Previous channel" else "Previous episode"
     movieNextButton.contentDescription = if (channel) "Next channel" else "Next episode"
     movieAudioButton.visibility = if (movie && playingMittiEpisode == null) View.VISIBLE else View.GONE
@@ -295,6 +303,7 @@ internal fun MainActivity.applyControlVisibility() {
     goLiveButton.visibility = if (live) View.VISIBLE else View.GONE
     goLiveButton.text = if (playerController?.isTimeShifting == true) "Go Live" else "LIVE"
     topBar.visibility = if ((movie || channel) && visible || moviesOpen) View.VISIBLE else View.GONE
+    topBar.findViewWithTag<View>("playerClock")?.visibility = if (fullScreen) View.VISIBLE else View.GONE
     topBackButton.visibility = if (movie && fullScreen) View.VISIBLE else View.GONE
     topTitleLabel.text = if (movie) topBarTitle() else selected?.name ?: if (moviesOpen) {
         currentPlayTitle.ifBlank { "Movies & Series" }
@@ -437,7 +446,7 @@ internal fun MainActivity.showQualityPopup(anchor: View) {
     val options = videoOptions.toList()
     val liveResolution = if (channel != null) options.getOrNull(selectedVideoIndex)?.height
         ?.takeIf { it > 0 }?.let { " · currently ${it}p" }.orEmpty() else ""
-    if (options.size > 1 || channel != null) popup.row("Auto$liveResolution", {
+    if (options.size > 1 || channel != null) popup.row((if (dataSaver) "Auto · up to 720p" else "Auto") + liveResolution, {
         if (channel != null) controller?.liveQualityKey == null else selectedVideoIndex !in options.indices
     }) {
         if (channel != null) {
@@ -454,7 +463,7 @@ internal fun MainActivity.showQualityPopup(anchor: View) {
         }) {
             if (channel != null) {
                 controller?.setLiveQuality(option)
-                getSharedPreferences("iptv_live_quality", Context.MODE_PRIVATE).edit()
+                if (!dataSaver || option.height <= 720) getSharedPreferences("iptv_live_quality", Context.MODE_PRIVATE).edit()
                     .putString(channel.qualityPreferenceKey(), option.qualityKey).apply()
             } else controller?.selectTrack(option)
             selectedVideoIndex = index

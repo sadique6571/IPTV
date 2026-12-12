@@ -25,10 +25,11 @@ private fun MainActivity.posterColumns(width: Int) =
     PosterColumns(width, if (!isTv && !isLandscape) (width - dp(POSTER_GAP_DP)) / 2
         else dp(POSTER_WIDTH_DP + POSTER_PADDING_DP * 2), dp(POSTER_GAP_DP), if (isTv) 6 else null)
 
-internal fun MainActivity.posterScroller(row: LinearLayout): HorizontalScrollView {
+internal fun MainActivity.posterScroller(row: LinearLayout, resume: Boolean = false): HorizontalScrollView {
     val scroller = object : HorizontalScrollView(this) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val columns = posterColumns(MeasureSpec.getSize(widthMeasureSpec))
+            val available = MeasureSpec.getSize(widthMeasureSpec)
+            val columns = if (resume && isTv) PosterColumns(available, 1, dp(12), 2) else posterColumns(available)
             for (i in 0 until row.childCount) {
                 val view = row.getChildAt(i)
                 val params = view.layoutParams as LinearLayout.LayoutParams
