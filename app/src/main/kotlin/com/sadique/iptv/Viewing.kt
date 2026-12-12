@@ -1,12 +1,9 @@
 package com.sadique.iptv
 
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
-import android.speech.RecognizerIntent
 import android.view.View
 import android.widget.TextClock
 import java.util.concurrent.Executors
@@ -45,54 +42,30 @@ internal class Viewing(private val host: MainActivity) {
     }
 
     fun settings() {
-        val labels = arrayOf("Voice search", "Data Saver · 720p", "Network usage", "Low RAM mode",
+        val labels = arrayOf("Data Saver · 720p", "Network usage", "Low RAM mode",
             "Check channel links")
-        val checked = booleanArrayOf(false, host.dataSaver, showUsage, host.leanMemory, false)
+        val checked = booleanArrayOf(host.dataSaver, showUsage, host.leanMemory, false)
         AlertDialog.Builder(host).setTitle("Viewing settings")
             .setMultiChoiceItems(labels, checked) { dialog, which, enabled ->
                 when (which) {
-                    1 -> {
+                    0 -> {
                         prefs.edit().putBoolean("saver", enabled).apply()
                         host.toast("Applies from the next playback")
                     }
-                    2 -> {
+                    1 -> {
                         prefs.edit().putBoolean("usage", enabled).apply()
                         host.networkLabel.visibility = if (enabled) View.VISIBLE else View.INVISIBLE
                     }
-                    3 -> {
+                    2 -> {
                         prefs.edit().putBoolean("lean", enabled).apply()
                         host.toast("Reopen the app for all memory changes")
                     }
-                    else -> {
+                    3 -> {
                         dialog.dismiss()
-                        when (which) {
-                            0 -> voice()
-                            4 -> checkChannels(host.verifiedChannels, true)
-                        }
+                        checkChannels(host.verifiedChannels, true)
                     }
                 }
             }.setPositiveButton("Done", null).show()
-    }
-
-    fun voice() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, if (host.moviesOpen) "Movie or series" else "Channel")
-        runCatching { host.startActivityForResult(intent, 721) }.onFailure { host.toast("Voice search unavailable") }
-    }
-
-    fun result(code: Int, status: Int, data: Intent?): Boolean {
-        if (code != 721) return false
-        if (status != Activity.RESULT_OK) return true
-        val phrase = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return true
-        if (host.moviesOpen) {
-            host.movieSearchInput.setText(phrase)
-            host.searchMovies()
-        } else {
-            host.query = phrase
-            host.populate()
-        }
-        return true
     }
 
     fun captionOptions(popup: PlayerPopupMenu) {

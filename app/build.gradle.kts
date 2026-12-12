@@ -53,8 +53,8 @@ android {
         applicationId = "com.sadique.iptv"
         minSdk = 23
         targetSdk = 34
-        versionCode = 116
-        versionName = "2.0.65"
+        versionCode = 117
+        versionName = "2.0.66"
     }
     testOptions.unitTests.isIncludeAndroidResources = true
     compileOptions {

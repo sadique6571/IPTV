@@ -264,7 +264,6 @@ class MainActivity : Activity() {
     internal var allowMainFrameHosts: Set<String> = emptySet()
     internal val ytLivePollRunnable = Runnable { pollYtLive() }
     internal var fullScreen = false
-    internal var liveInfo: TextView? = null
     internal var liveRowHeight = 0
     internal var highlightedRow: View? = null
     internal var currentMatches = emptyList<Channel>()
@@ -578,7 +577,7 @@ class MainActivity : Activity() {
                 setImageResource(R.drawable.ic_search)
                 imageTintList = ColorStateList.valueOf(Color.WHITE)
                 background = overlayButtonBackground()
-                contentDescription = "Search · hold for voice"
+                contentDescription = "Search"
                 setOnClickListener {
                     if (moviesOpen) {
                         if (!moviesListPane.isShown) showMoviesList()
@@ -588,7 +587,6 @@ class MainActivity : Activity() {
                         channelSearchInput.requestFocus()
                     }
                 }
-                setOnLongClickListener { viewing.voice(); true }
             }
             headerBar.addView(headerSearch, LinearLayout.LayoutParams(dp(44), dp(44)))
             headerBar.addView(viewing.clock(),
@@ -1153,15 +1151,6 @@ class MainActivity : Activity() {
         })
         if (sideBySide) {
             playerPane.addView(screen, LinearLayout.LayoutParams(-1, 0, 1f))
-            if (isTv) {
-                liveInfo = label("", 18, Color.WHITE).apply {
-                    setTypeface(null, Typeface.BOLD)
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                    isSingleLine = true
-                    visibility = View.GONE
-                }
-                playerPane.addView(liveInfo)
-            }
         } else {
             // Portrait phone/tablet: fixed 16:9 player, capped so very wide
             // screens do not push the list off-screen.
@@ -1238,7 +1227,6 @@ class MainActivity : Activity() {
                 }
                 override fun onLiveHeightChanged(height: Int) {
                     liveRowHeight = height
-                    updateLiveInfo()
                     highlightedRow?.findViewWithTag<TextView>("eq")?.let { updatePlayingBadge(it) }
                 }
                 override fun onTracksChanged(
@@ -1707,7 +1695,6 @@ class MainActivity : Activity() {
     @Deprecated("The document picker delivers its result through this Android callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (viewing.result(requestCode, resultCode, data)) return
         val uri = data?.data ?: return
         if (requestCode == 41 && resultCode == RESULT_OK) importPlaylist({
             contentResolver.openInputStream(uri)?.use { Playlist.parse(Playlist.read(it)) }

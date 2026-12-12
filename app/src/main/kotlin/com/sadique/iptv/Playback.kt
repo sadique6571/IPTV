@@ -254,15 +254,7 @@ internal fun MainActivity.firstOverlayControlId(): Int {
 internal fun MainActivity.canAutoHidePlayerControls(): Boolean =
     fullScreen
 
-internal fun MainActivity.updateLiveInfo() {
-    liveInfo?.apply {
-        visibility = if (selected != null && !moviesOpen && !fullScreen) View.VISIBLE else View.GONE
-        text = selected?.name.orEmpty() + if (liveRowHeight > 0) "    ·    ${liveRowHeight}p" else ""
-    }
-}
-
 internal fun MainActivity.applyControlVisibility() {
-    updateLiveInfo()
     val oldFocus = overlayBar.findFocus()
     val movie = playingMovie != null
     val channel = selected != null && !movie

@@ -49,7 +49,8 @@ internal fun MainActivity.renderMoviesHome() {
                 } else this
                 if (isTv) orientation = LinearLayout.HORIZONTAL
                 addView(posterTile(entry.posterUrl, entry.title, subjectId = entry.subjectId, isSeries = entry.isSeries,
-                    imageSize = if (isTv) resources.displayMetrics.widthPixels / 2 else dp(240), portraitCard = !isTv), LinearLayout.LayoutParams(if (isTv) dp(148) else -1, dp(POSTER_HEIGHT_DP)))
+                    imageSize = dp(240), portraitCard = !isTv, fitEntirePoster = isTv),
+                    LinearLayout.LayoutParams(if (isTv) dp(POSTER_HEIGHT_DP * 2 / 3) else -1, dp(POSTER_HEIGHT_DP)))
                 if (isTv) addView(info, LinearLayout.LayoutParams(0, dp(POSTER_HEIGHT_DP), 1f))
                 val titleLabel = label(entry.title, if (isTv) 16 else 12, textColor).apply {
                     maxLines = 1

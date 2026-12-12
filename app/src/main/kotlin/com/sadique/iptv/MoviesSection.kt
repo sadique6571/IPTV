@@ -268,9 +268,14 @@ internal fun MainActivity.buildMoviesView(): LinearLayout {
         text = "Play"
         setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_play, 0, 0, 0)
         compoundDrawablePadding = dp(8)
-        compoundDrawableTintList = ColorStateList.valueOf(Color.WHITE)
+        val playColors = ColorStateList(
+            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf(android.R.attr.state_focused),
+                intArrayOf(android.R.attr.state_pressed), intArrayOf()),
+            intArrayOf(muted, Color.WHITE, Color.WHITE, Color.BLACK),
+        )
+        compoundDrawableTintList = playColors
         isAllCaps = false
-        setTextColor(Color.WHITE)
+        setTextColor(playColors)
         setTypeface(null, Typeface.BOLD)
         textSize = if (isTv) 18f else 16f
         minimumHeight = dp(if (isTv) 56 else 52)
@@ -295,6 +300,8 @@ internal fun MainActivity.buildMoviesView(): LinearLayout {
     if (isTv) {
         for (action in listOf(movieResumeButton, moviePlayButton, movieDownloadButton, movieFavButton, back)) {
             compactMovieButton(action)
+            // Play has its own gradient and matching state colors, unlike the filter chips.
+            if (action === moviePlayButton) action.onFocusChangeListener = null
             actionsRow.addView(action, LinearLayout.LayoutParams(-2, dp(36)).apply { marginEnd = dp(6) })
         }
     } else for ((index, action) in listOf(movieDownloadButton, movieFavButton, back).withIndex()) {
@@ -732,7 +739,8 @@ internal fun MainActivity.continueRow(entry: MovieStore.ContinueEntry): View {
  * prefetch pool so they never queue behind the visible posters. */
 internal fun MainActivity.posterTile(posterUrl: String, title: String, backgroundLoad: Boolean = false,
     subjectId: String = "", isSeries: Boolean = false, year: String = "", imageSize: Int = 320,
-    deferLoad: ((() -> Unit) -> Unit)? = null, portraitCard: Boolean = false): View {
+    deferLoad: ((() -> Unit) -> Unit)? = null, portraitCard: Boolean = false,
+    fitEntirePoster: Boolean = false): View {
     val tileView = object : FrameLayout(this) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val width = MeasureSpec.getSize(widthMeasureSpec)
@@ -751,7 +759,7 @@ internal fun MainActivity.posterTile(posterUrl: String, title: String, backgroun
     }
     tileView.addView(initial, FrameLayout.LayoutParams(-1, -1))
     val poster = ImageView(this).apply {
-        scaleType = ImageView.ScaleType.CENTER_CROP
+        scaleType = if (fitEntirePoster) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
     }
     tileView.addView(poster, FrameLayout.LayoutParams(-1, -1))
     val load = {
