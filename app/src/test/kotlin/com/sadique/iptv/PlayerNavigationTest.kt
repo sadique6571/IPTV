@@ -235,6 +235,27 @@ class PlayerNavigationTest {
         activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
     }
 
+    private fun assertFullPoster(hero: View) {
+        fun findArt(view: View): android.widget.ImageView? {
+            if (view is android.widget.ImageView) return view
+            if (view is ViewGroup) for (i in 0 until view.childCount) {
+                findArt(view.getChildAt(i))?.let { return it }
+            }
+            return null
+        }
+        val art = requireNotNull(findArt(hero))
+        assertEquals(android.widget.ImageView.ScaleType.FIT_CENTER, art.scaleType)
+        val w = art.width - art.paddingLeft - art.paddingRight
+        val h = art.height - art.paddingTop - art.paddingBottom
+        assertTrue(w > 0 && h > 0)
+        for ((width, height) in listOf(600 to 900, 1280 to 720)) {
+            art.setImageDrawable(GradientDrawable().apply { setSize(width, height) })
+            val bounds = android.graphics.RectF(0f, 0f, width.toFloat(), height.toFloat())
+            art.imageMatrix.mapRect(bounds)
+            assertTrue(bounds.left >= -1 && bounds.top >= -1 && bounds.right <= w + 1 && bounds.bottom <= h + 1)
+        }
+    }
+
     private fun assertFocused(view: View) {
         assertSame(view, activity.currentFocus)
         val visible = Rect()
@@ -264,6 +285,7 @@ class PlayerNavigationTest {
         arrow(KeyEvent.KEYCODE_DPAD_RIGHT)
         assertFocused(movieResults.findViewWithTag("episodes:show"))
         val hero = movieResults.getChildAt(0)
+        assertFullPoster(hero)
         assertTrue(hero.height in dp(100)..dp(200))
         arrow(KeyEvent.KEYCODE_DPAD_RIGHT)
         assertFocused(movieResults.findViewWithTag("history:-1"))
@@ -356,6 +378,7 @@ class PlayerNavigationTest {
             View.MeasureSpec.makeMeasureSpec(dp(844), View.MeasureSpec.EXACTLY))
         root.layout(0, 0, dp(390), dp(844))
         val hero = movieResults.getChildAt(0)
+        assertFullPoster(hero)
         val resume = hero.findViewWithTag<View>("continue:show")
         val episodes = hero.findViewWithTag<View>("episodes:show")
         assertTrue(resume.height >= dp(48) && episodes.left >= resume.right)

@@ -188,9 +188,10 @@ internal fun MainActivity.openMittiDeBawayDetails() {
     movieDetailsDesc.maxLines = 3
     movieDetailsDesc.visibility = View.GONE
     movieDetailsMoreButton.visibility = View.GONE
+    showEpisodeArtwork(movie.posterUrl)
     movieDetailsPoster.removeAllViews()
     movieDetailsPoster.addView(posterTile(movie.posterUrl, movie.title, subjectId = movie.subjectId,
-        isSeries = true, year = movie.year))
+        isSeries = true, year = movie.year, fitEntirePoster = true))
     movieDetailsPoster.visibility = View.VISIBLE
     movieSeasonRow.removeAllViews()
     movieSeasonLabel.text = "Season 1"

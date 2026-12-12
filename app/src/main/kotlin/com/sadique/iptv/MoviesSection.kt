@@ -182,7 +182,20 @@ internal fun MainActivity.buildMoviesView(): LinearLayout {
     movieSearchInput.nextFocusUpId = if (isTv) moviesHeaderButton.id else backToTvButton.id
     movieSearchInput.nextFocusDownId = firstMoviesTabChipId()
     // ---- Details pane ----
-    moviesDetailsPane = column().apply { visibility = View.GONE }
+    moviesDetailsPane = FrameLayout(this).apply {
+        visibility = View.GONE
+        background = shape(0xff090f20.toInt(), Color.TRANSPARENT, 12, 0)
+        clipToOutline = true
+    }
+    episodeBackdrop = ImageView(this).apply {
+        scaleType = ImageView.ScaleType.MATRIX
+        addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionEpisodeArt() }
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        foreground = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(0xe0060c1c.toInt(), 0xa3060c1c.toInt()))
+        visibility = View.GONE
+    }
+    moviesDetailsPane.addView(episodeBackdrop, FrameLayout.LayoutParams(-1, -1))
     movieDetailsScroll = ScrollView(this).apply { movieScroller(this) }
     val detailsInner = column()
     movieDetailsScroll.addView(detailsInner)
@@ -318,7 +331,7 @@ internal fun MainActivity.buildMoviesView(): LinearLayout {
     })
     if (isTv) detailsActions.addView(movieDetailsStatus)
     detailsInner.addView(detailsActions, 1, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-    moviesDetailsPane.addView(movieDetailsScroll, LinearLayout.LayoutParams(-1, -1))
+    moviesDetailsPane.addView(movieDetailsScroll, FrameLayout.LayoutParams(-1, -1))
     view.addView(moviesDetailsPane, LinearLayout.LayoutParams(-1, 0, 1f))
     return view
 }
@@ -438,12 +451,40 @@ internal fun MainActivity.closeMovies(stopMovie: Boolean = false) {
 }
 
 
+// Only the dim background fills the viewport. The header and history retain the complete cover.
+private fun MainActivity.positionEpisodeArt() {
+    val image = episodeBackdrop.drawable ?: return
+    val w = image.intrinsicWidth
+    val h = image.intrinsicHeight
+    val view = episodeBackdrop
+    if (w <= 0 || h <= 0 || view.width <= 0 || view.height <= 0) return
+    val scale = maxOf(view.width.toFloat() / w, view.height.toFloat() / h)
+    view.imageMatrix = android.graphics.Matrix().apply {
+        setScale(scale, scale)
+        postTranslate((view.width - w * scale) / 2f, (view.height - h * scale) * .16f)
+    }
+}
+
+internal fun MainActivity.showEpisodeArtwork(url: String) {
+    if (episodeBackdrop.tag == url) return
+    episodeBackdrop.tag = null
+    episodeBackdrop.setImageDrawable(null)
+    episodeBackdrop.visibility = if (url.isBlank()) View.GONE else View.VISIBLE
+    val inset = if (url.isBlank()) 0 else dp(8)
+    movieDetailsScroll.setPadding(inset, inset, inset, inset)
+    if (url.isNotBlank()) {
+        LogoLoader.load(this, url, episodeBackdrop, if (leanMemory) 800 else 1024,
+            onLoaded = { positionEpisodeArt() })
+    }
+}
+
 internal fun MainActivity.showMoviesList() {
     if (moviesDetailsPane.isShown && !movieResumeButton.isEnabled) {
         movieResumeRequest++
         movieResumeButton.isEnabled = true
     }
     moviesDetailsPane.visibility = View.GONE
+    showEpisodeArtwork("")
     moviesListPane.visibility = View.VISIBLE
     if (isTv) moviesHeaderButton.nextFocusDownId = movieSearchInput.id
     // No search on screen — re-render whatever tab (or See All list)
@@ -519,6 +560,7 @@ internal fun MainActivity.searchMovies() {
     movieStatus.visibility = View.VISIBLE
     movieResumeRequest++
     moviesDetailsPane.visibility = View.GONE
+    showEpisodeArtwork("")
     moviesListPane.visibility = View.VISIBLE
     moviesSeeAll = null
     moviesReturnPosition = null

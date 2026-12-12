@@ -275,8 +275,9 @@ internal fun MainActivity.openMovieDetails(movie: MovieBox.Movie, enterEpisodes:
     renderMovieSynopsis("")
     movieResumeButton.visibility = View.GONE
     movieDownloadButton.visibility = View.VISIBLE
+    showEpisodeArtwork(if (movie.isSeries) movie.posterUrl else "")
     movieDetailsPoster.removeAllViews()
-    movieDetailsPoster.addView(posterTile(movie.posterUrl, movie.title, subjectId = movie.subjectId, isSeries = movie.isSeries, year = movie.year))
+    movieDetailsPoster.addView(posterTile(movie.posterUrl, movie.title, subjectId = movie.subjectId, isSeries = movie.isSeries, year = movie.year, fitEntirePoster = true))
     movieDetailsPoster.visibility = View.VISIBLE
     movieSeasonRow.removeAllViews()
     movieEpisodeColumn.removeAllViews()
@@ -363,6 +364,7 @@ internal fun MainActivity.openMovieDetails(movie: MovieBox.Movie, enterEpisodes:
 
 
 internal fun MainActivity.showMovieDetails(details: MovieBox.Details) {
+    showEpisodeArtwork("")
     currentMovieDetails = details
     movieDetailsRendered = true
     currentPlayTitle = details.movie.title
@@ -384,6 +386,7 @@ internal fun MainActivity.showMovieDetails(details: MovieBox.Details) {
  * runtime (a series has no single length) and no upfront streams —
  * seasons load first, then the picked episode's streams. */
 internal fun MainActivity.showSeriesDetails(details: MovieBox.Details) {
+    showEpisodeArtwork(details.movie.posterUrl)
     currentMovieDetails = details
     movieDetailsRendered = true
     currentPlayTitle = details.movie.title

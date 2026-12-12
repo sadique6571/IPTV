@@ -310,7 +310,8 @@ class MainActivity : Activity() {
     // in mini-player mode (v2.0.24). Only built on TV.
     internal lateinit var playingChannelLabel: TextView
     internal lateinit var moviesListPane: LinearLayout
-    internal lateinit var moviesDetailsPane: LinearLayout
+    internal lateinit var moviesDetailsPane: FrameLayout
+    internal lateinit var episodeBackdrop: ImageView
     internal lateinit var movieSearchInput: EditText
     internal lateinit var movieStatus: TextView
     internal lateinit var movieProgress: ProgressBar
@@ -597,7 +598,7 @@ class MainActivity : Activity() {
         headerBar.addView(ImageButton(this).apply {
             headerMore = this
             id = View.generateViewId()
-            setImageResource(if (isTv) android.R.drawable.ic_menu_preferences else R.drawable.ic_more)
+            setImageResource(R.drawable.ic_more)
             imageTintList = ColorStateList.valueOf(textColor)
             background = overlayButtonBackground()
             contentDescription = "More options"

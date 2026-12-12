@@ -3,7 +3,6 @@ package com.sadique.iptv
 import android.app.AlertDialog
 import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.Matrix
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -67,48 +66,29 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
             return true
         }
     }.apply {
-        background = shape(navy, navy, 12, 0)
+        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(navy, 0xff151d36.toInt(), 0xff293956.toInt(), 0xff151a35.toInt())).apply {
+            cornerRadius = dp(12).toFloat()
+        }
         clipToOutline = true
     }
-    val art = ImageView(this).apply {
-        scaleType = ImageView.ScaleType.MATRIX
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
-    // Bias portrait crops towards faces, above the lettering on most covers.
-    fun fitArt() {
-        val image = art.drawable ?: return
-        val w = image.intrinsicWidth
-        val h = image.intrinsicHeight
-        if (w <= 0 || h <= 0 || art.width == 0 || art.height == 0) return
-        val scale = maxOf(art.width.toFloat() / w, art.height.toFloat() / h)
-        art.imageMatrix = Matrix().apply {
-            setScale(scale, scale)
-            postTranslate((art.width - w * scale) / 2f, (art.height - h * scale) * .23f)
-        }
-    }
-    art.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitArt() }
-    // The text sets the height. A loaded portrait must never expand the scroll area.
-    val backdrop = object : LinearLayout(this) {
+    // Match the text column height without letting a tall source bitmap grow the row.
+    val art = object : ImageView(this) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.EXACTLY) {
                 setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), 0)
             } else super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         }
+    }.apply {
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        setPadding(dp(4), dp(5), dp(8), dp(5))
     }
-    if (!phone) backdrop.addView(View(this), LinearLayout.LayoutParams(0, -1, .44f))
-    backdrop.addView(art, LinearLayout.LayoutParams(0, -1, .56f))
-    hero.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
-    fun fade(direction: GradientDrawable.Orientation, vararg stops: Int) {
-        hero.addView(View(this).apply { background = GradientDrawable(direction, stops) },
-            FrameLayout.LayoutParams(-1, -1))
+    val info = column().apply {
+        setPadding(dp(12), dp(9), dp(6), dp(9))
+        gravity = Gravity.CENTER_VERTICAL
+        if (phone) minimumHeight = dp(154)
     }
-    if (phone) {
-        fade(GradientDrawable.Orientation.BOTTOM_TOP, navy, 0xf5090f20.toInt(), 0x97090f20.toInt(), 0x10090f20, 0x20090f20)
-    } else {
-        fade(GradientDrawable.Orientation.LEFT_RIGHT, navy, navy, navy, 0x69090f20, 0x00090f20, 0x00090f20)
-        fade(GradientDrawable.Orientation.BOTTOM_TOP, navy, 0x20090f20, 0x00090f20, 0x00090f20)
-    }
-    val info = column().apply { setPadding(dp(14), dp(if (phone) 94 else 9), dp(14), dp(10)) }
     fun line(size: Int, tint: Int) = label("", size, tint).apply {
         setPadding(0, 0, 0, 0)
         if (phone) setShadowLayer(5f, 0f, 1f, Color.BLACK)
@@ -117,12 +97,18 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
         ellipsize = TextUtils.TruncateAt.END
         info.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(3) })
     }
-    val heading = line(14, cyan).apply {
+    val heading = line(if (phone) 12 else 14, cyan).apply {
+        if (phone) { isSingleLine = false; maxLines = 2 }
         text = "Continue Watching"
         setTypeface(null, Typeface.BOLD)
     }
-    val title = line(if (phone) 22 else 25, Color.WHITE).apply { setTypeface(null, Typeface.BOLD) }
-    val meta = line(14, Color.WHITE)
+    val title = line(if (phone) 20 else 25, Color.WHITE).apply {
+        if (phone) { isSingleLine = false; maxLines = 2 }
+        setTypeface(null, Typeface.BOLD)
+    }
+    val meta = line(if (phone) 13 else 14, Color.WHITE).apply {
+        if (phone) { isSingleLine = false; maxLines = 2 }
+    }
     val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
         max = 100
         progressTintList = ColorStateList.valueOf(cyan)
@@ -130,11 +116,19 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
     }
     info.addView(progress, LinearLayout.LayoutParams(if (phone) -1 else dp(235), dp(7)).apply { bottomMargin = dp(6) })
     val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-    info.addView(actions)
-    val foreground = LinearLayout(this)
-    foreground.addView(info, LinearLayout.LayoutParams(0, -2, .58f))
-    if (!phone) foreground.addView(View(this), LinearLayout.LayoutParams(0, 1, .42f))
-    hero.addView(foreground, FrameLayout.LayoutParams(-1, -2))
+    val foreground = LinearLayout(this).apply { isBaselineAligned = false }
+    foreground.addView(info, LinearLayout.LayoutParams(0, -2, .60f))
+    foreground.addView(art, LinearLayout.LayoutParams(0, -1, .40f))
+    if (phone) {
+        val panel = column()
+        panel.addView(foreground, LinearLayout.LayoutParams(-1, -2))
+        actions.setPadding(dp(8), dp(2), dp(8), dp(8))
+        panel.addView(actions, LinearLayout.LayoutParams(-1, -2))
+        hero.addView(panel, FrameLayout.LayoutParams(-1, -2))
+    } else {
+        info.addView(actions)
+        hero.addView(foreground, FrameLayout.LayoutParams(-1, -2))
+    }
     fun action(name: String, icon: Int = 0, run: () -> Unit) = button(name, icon, action = run).apply {
         compactMovieButton(this)
         setTextColor(Color.WHITE)
@@ -192,7 +186,7 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
             entry.positionMs > 0 -> formatTime(entry.positionMs)
             else -> ""
         }
-        meta.text = listOf(entry.episodeLabel, time).filter { it.isNotEmpty() }.joinToString("    ·    ")
+        meta.text = listOf(entry.episodeLabel, time).filter { it.isNotEmpty() }.joinToString(if (phone) "\n" else "    ·    ")
         play.text = if (entry.positionMs > 0) "Resume" else "Play"
         play.tag = "continue:${entry.subjectId}"
         play.contentDescription = "${entry.actionLabel}, ${entry.title}, $time"
@@ -200,8 +194,7 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
         details.tag = "episodes:${entry.subjectId}"
         art.setImageDrawable(null)
         LogoLoader.load(this, entry.posterUrl, art, if (leanMemory) 800 else 1024,
-            onLoaded = { fitArt() }, onMissing = {
-                art.scaleType = ImageView.ScaleType.CENTER_CROP
+            onMissing = {
                 recoverPoster(art, entry.posterUrl, entry.subjectId, entry.title, entry.isSeries, "")
             })
     }
@@ -209,7 +202,6 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
     if (history.size > 1) {
         fun move(delta: Int) {
             index = (index + delta + history.size) % history.size
-            art.scaleType = ImageView.ScaleType.MATRIX
             bind()
         }
         if (phone) {
@@ -220,10 +212,7 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
                 setPadding(0, 0, 0, 0)
                 background = shape(0xbb090f20.toInt(), Color.TRANSPARENT, 24, 0)
             }
-            hero.addView(next, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.TOP).apply {
-                topMargin = dp(8)
-                marginEnd = dp(8)
-            })
+            actions.addView(next, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(4) })
         } else {
             fun pager(delta: Int, glyph: String, description: String) = action(glyph) { move(delta) }.apply {
                 contentDescription = description
