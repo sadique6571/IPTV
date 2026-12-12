@@ -244,6 +244,14 @@ class PlayerNavigationTest {
             return null
         }
         val art = requireNotNull(findArt(hero))
+        val title = requireNotNull(hero.findViewWithTag<View>("historyTitle"))
+        val coverBounds = Rect()
+        val titleBounds = Rect()
+        assertTrue(art.getGlobalVisibleRect(coverBounds))
+        assertTrue(title.getGlobalVisibleRect(titleBounds))
+        assertTrue("poster must sit immediately left of the title",
+            titleBounds.left - coverBounds.right in 0..activity.dp(18))
+        assertTrue(titleBounds.centerY() in coverBounds.top..coverBounds.bottom)
         assertEquals(android.widget.ImageView.ScaleType.FIT_CENTER, art.scaleType)
         val w = art.width - art.paddingLeft - art.paddingRight
         val h = art.height - art.paddingTop - art.paddingBottom

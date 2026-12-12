@@ -67,27 +67,20 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
         }
     }.apply {
         background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(navy, 0xff151d36.toInt(), 0xff293956.toInt(), 0xff151a35.toInt())).apply {
+            intArrayOf(0xff172844.toInt(), navy, 0xff17172c.toInt())).apply {
             cornerRadius = dp(12).toFloat()
         }
         clipToOutline = true
     }
-    // Match the text column height without letting a tall source bitmap grow the row.
-    val art = object : ImageView(this) {
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.EXACTLY) {
-                setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), 0)
-            } else super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        }
-    }.apply {
+    val art = ImageView(this).apply {
         scaleType = ImageView.ScaleType.FIT_CENTER
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        setPadding(dp(4), dp(5), dp(8), dp(5))
+        setPadding(dp(8), dp(6), 0, dp(6))
     }
     val info = column().apply {
         setPadding(dp(12), dp(9), dp(6), dp(9))
         gravity = Gravity.CENTER_VERTICAL
-        if (phone) minimumHeight = dp(154)
+        minimumHeight = dp(if (phone) 154 else 144)
     }
     fun line(size: Int, tint: Int) = label("", size, tint).apply {
         setPadding(0, 0, 0, 0)
@@ -102,8 +95,10 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
         text = "Continue Watching"
         setTypeface(null, Typeface.BOLD)
     }
-    val title = line(if (phone) 20 else 25, Color.WHITE).apply {
-        if (phone) { isSingleLine = false; maxLines = 2 }
+    val title = line(if (phone) 20 else 24, Color.WHITE).apply {
+        tag = "historyTitle"
+        isSingleLine = false
+        maxLines = 2
         setTypeface(null, Typeface.BOLD)
     }
     val meta = line(if (phone) 13 else 14, Color.WHITE).apply {
@@ -114,19 +109,26 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
         progressTintList = ColorStateList.valueOf(cyan)
         progressBackgroundTintList = ColorStateList.valueOf(0xff48546a.toInt())
     }
-    info.addView(progress, LinearLayout.LayoutParams(if (phone) -1 else dp(235), dp(7)).apply { bottomMargin = dp(6) })
+    info.addView(progress, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(4) })
     val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-    val foreground = LinearLayout(this).apply { isBaselineAligned = false }
-    foreground.addView(info, LinearLayout.LayoutParams(0, -2, .60f))
-    foreground.addView(art, LinearLayout.LayoutParams(0, -1, .40f))
-    if (phone) {
+    val foreground = LinearLayout(this).apply {
+        isBaselineAligned = false
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    // Keep the artwork next to the title even on a very wide TV.
+    foreground.addView(art, LinearLayout.LayoutParams(dp(if (phone) 102 else 96), dp(if (phone) 153 else 144)))
+    foreground.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+    if (phone || resources.configuration.screenWidthDp < 740) {
         val panel = column()
         panel.addView(foreground, LinearLayout.LayoutParams(-1, -2))
         actions.setPadding(dp(8), dp(2), dp(8), dp(8))
         panel.addView(actions, LinearLayout.LayoutParams(-1, -2))
         hero.addView(panel, FrameLayout.LayoutParams(-1, -2))
     } else {
-        info.addView(actions)
+        foreground.addView(actions, LinearLayout.LayoutParams(-2, -2).apply {
+            marginStart = dp(14)
+            marginEnd = dp(4)
+        })
         hero.addView(foreground, FrameLayout.LayoutParams(-1, -2))
     }
     fun action(name: String, icon: Int = 0, run: () -> Unit) = button(name, icon, action = run).apply {
@@ -142,7 +144,11 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
             actions.addView(this, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
                 if (actions.childCount > 0) marginStart = dp(8)
             })
-        } else actions.addView(this, LinearLayout.LayoutParams(-2, dp(36)).apply { marginEnd = dp(8) })
+        } else {
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            actions.addView(this, LinearLayout.LayoutParams(-2, dp(40)).apply { marginEnd = dp(8) })
+        }
     }
     val play = action("Resume", R.drawable.ic_play) {
         rememberMovieBrowsePosition(actions.getChildAt(0))
@@ -152,7 +158,7 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
         compoundDrawableTintList = ColorStateList.valueOf(Color.BLACK)
         setTypeface(null, Typeface.BOLD)
         background = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), shape(cyan, Color.WHITE, 9, 3))
+            addState(intArrayOf(android.R.attr.state_focused), shape(Color.WHITE, cyan, 9, 3))
             addState(intArrayOf(), shape(cyan, cyan, 9, 0))
         }
         setOnLongClickListener {
@@ -176,11 +182,11 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
     fun bind() {
         val entry = history[index]
         watchingHeroId = entry.subjectId
-        if (phone && history.size > 1) heading.text = "Continue Watching    ·    ${index + 1} / ${history.size}"
+        if (history.size > 1) heading.text = "Continue Watching    ·    ${index + 1} / ${history.size}"
         title.text = entry.title
         val percent = (entry.progress * 100).roundToInt()
         progress.progress = percent
-        progress.visibility = if (entry.durationMs > 0) View.VISIBLE else View.INVISIBLE
+        progress.visibility = if (entry.durationMs > 0) View.VISIBLE else View.GONE
         val time = when {
             entry.durationMs > 0 -> "$percent%    ·    ${formatTime(entry.remainingMs)} left"
             entry.positionMs > 0 -> formatTime(entry.positionMs)
@@ -191,6 +197,7 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
         play.tag = "continue:${entry.subjectId}"
         play.contentDescription = "${entry.actionLabel}, ${entry.title}, $time"
         details.text = if (entry.isSeries) "Episodes" else "Details"
+        details.contentDescription = "${details.text} · ${entry.title}"
         details.tag = "episodes:${entry.subjectId}"
         art.setImageDrawable(null)
         LogoLoader.load(this, entry.posterUrl, art, if (leanMemory) 800 else 1024,
@@ -224,6 +231,6 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
         }
     }
     bind()
-    movieResults.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(3) })
+    movieResults.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
     return buttons
 }
