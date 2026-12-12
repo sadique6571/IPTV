@@ -330,7 +330,7 @@ class PlayerNavigationTest {
         layout()
         assertFalse(movieSearchInput.isShown)
         assertTrue(moviesDetailsPane.hasFocus())
-        currentSeriesSeasons = listOf(MovieBox.Season(1, episodes = (1..20).map { MovieBox.EpisodeRef(it) }))
+        currentSeriesSeasons = listOf(MovieBox.Season(1, episodes = (1..43).map { MovieBox.EpisodeRef(it) }))
         movieSeasonScroll.visibility = View.VISIBLE
         movieEpisodeColumn.visibility = View.VISIBLE
         rebuildSeasonChips()
@@ -348,6 +348,27 @@ class PlayerNavigationTest {
         assertTrue(firstRow.childCount > 1)
         arrow(KeyEvent.KEYCODE_DPAD_DOWN)
         assertFocused(movieEpisodeColumn.findViewWithTag(2 + firstRow.childCount))
+        movieDetailsScroll.setPadding(dp(8), dp(8), dp(8), dp(8))
+        movieDetailsDesc.text = "Series synopsis ".repeat(60)
+        movieDetailsDesc.visibility = View.VISIBLE
+        layout()
+        val columns = firstRow.childCount
+        val start = 1 + (34 % columns)
+        movieEpisodeColumn.findViewWithTag<View>(start).requestFocus()
+        for (number in start + columns..43 step columns) {
+            arrow(KeyEvent.KEYCODE_DPAD_DOWN)
+            val tile = movieEpisodeColumn.findViewWithTag<View>(number)
+            assertFocused(tile)
+            val rect = Rect()
+            tile.getDrawingRect(rect)
+            movieDetailsScroll.offsetDescendantRectToMyCoords(tile, rect)
+            assertTrue("E$number must clear the lower edge", rect.bottom <=
+                movieDetailsScroll.scrollY + movieDetailsScroll.height - movieDetailsScroll.paddingBottom - dp(8))
+        }
+        val lastRow = movieEpisodeColumn.getChildAt(movieEpisodeColumn.childCount - 1) as ViewGroup
+        if (currentFocus?.parent !== lastRow) arrow(KeyEvent.KEYCODE_DPAD_DOWN)
+        repeat(lastRow.childCount - 1) { arrow(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        assertFocused(movieEpisodeColumn.findViewWithTag(43))
         onBackPressed()
         layout()
         assertFocused(movieResults.findViewWithTag("episodes:show"))

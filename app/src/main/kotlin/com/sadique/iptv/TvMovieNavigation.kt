@@ -109,3 +109,37 @@ internal fun MainActivity.linkMovieDetailsActions() {
     }
     if (moviesDetailsPane.isShown) moviesHeaderButton.nextFocusDownId = primary.id
 }
+
+
+/** Keep the focused row clear of both the padded viewport and the rounded edges. */
+internal class TvDetailsScroll(private val host: MainActivity) : ScrollView(host) {
+    private val bounds = Rect()
+    private val gap = host.dp(10)
+
+    init {
+        isSmoothScrollingEnabled = false
+        isVerticalFadingEdgeEnabled = false
+    }
+
+    override fun requestChildFocus(child: View, focused: View) {
+        super.requestChildFocus(child, focused)
+        revealEpisode(focused)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        findFocus()?.let { revealEpisode(it) }
+    }
+
+    private fun revealEpisode(item: View) {
+        if (height == 0 || item.height == 0 || !host.movieEpisodeColumn.hasFocus()) return
+        item.getDrawingRect(bounds)
+        offsetDescendantRectToMyCoords(item, bounds)
+        val top = scrollY + paddingTop + gap
+        val bottom = scrollY + height - paddingBottom - gap
+        when {
+            bounds.bottom > bottom -> scrollBy(0, bounds.bottom - bottom)
+            bounds.top < top -> scrollBy(0, bounds.top - top)
+        }
+    }
+}

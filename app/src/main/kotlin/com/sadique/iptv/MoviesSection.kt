@@ -196,7 +196,7 @@ internal fun MainActivity.buildMoviesView(): LinearLayout {
         visibility = View.GONE
     }
     moviesDetailsPane.addView(episodeBackdrop, FrameLayout.LayoutParams(-1, -1))
-    movieDetailsScroll = ScrollView(this).apply { movieScroller(this) }
+    movieDetailsScroll = if (isTv) TvDetailsScroll(this).apply { movieScroller(this) } else ScrollView(this)
     val detailsInner = column()
     movieDetailsScroll.addView(detailsInner)
     val detailsHeader = LinearLayout(this).apply {
@@ -265,7 +265,7 @@ internal fun MainActivity.buildMoviesView(): LinearLayout {
         visibility = View.GONE
     }
     detailsInner.addView(movieEpisodeLabel)
-    movieEpisodeColumn = column()
+    movieEpisodeColumn = column().apply { if (isTv) setPadding(0, 0, 0, dp(16)) }
     movieEpisodeColumn.visibility = View.GONE
     detailsInner.addView(movieEpisodeColumn, LinearLayout.LayoutParams(-1, -2).apply {
         bottomMargin = dp(12)

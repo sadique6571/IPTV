@@ -612,7 +612,11 @@ internal fun MainActivity.showSeasonEpisodes(seasonNumber: Int, activeEpisode: I
         movieEpisodeColumn.removeAllViews()
         val bands = mutableListOf<List<View>>()
         for (chunk in season.episodes.chunked(perRow)) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                weightSum = perRow.toFloat()
+                isBaselineAligned = false
+            }
             val buttons = chunk.map { ep ->
                 val completed = ep.number.toString() in watched
                 val item = seriesEpisodeRow(seasonNumber, ep, completed)
@@ -624,9 +628,8 @@ internal fun MainActivity.showSeasonEpisodes(seasonNumber: Int, activeEpisode: I
                     if (isTv) item.text = "E${ep.number} · ${(progress * 100).toInt()}%"
                     item.contentDescription = "Episode ${ep.number}, ${(progress * 100).toInt()} percent watched"
                 }
-                val width = if (isTv) minOf(tvSlot, available) - dp(6) else -2
-                row.addView(item, LinearLayout.LayoutParams(width, if (isTv) dp(36) else -2).apply {
-                    marginEnd = dp(if (isTv) 6 else 8)
+                row.addView(item, LinearLayout.LayoutParams(0, if (isTv) dp(36) else -2, 1f).apply {
+                    marginEnd = dp(if (isTv) 6 else 4)
                 })
                 item
             }
@@ -646,34 +649,12 @@ internal fun MainActivity.showSeasonEpisodes(seasonNumber: Int, activeEpisode: I
             linkMovieDetailsActions()
         }
     }
-    val perRow = if (isTv) tvColumns else 5
+    val perRow = if (isTv) tvColumns else (available / dp(64)).coerceIn(1, 5)
     buildGrid(perRow)
     if (isTv && initialEpisodeFocus && initialDetailsFocusPending && moviesDetailsPane.isShown) {
         val target = saved?.episode?.takeIf { n -> season.episodes.any { it.number == n } } ?: season.episodes.firstOrNull()?.number
         target?.let { movieEpisodeColumn.findViewWithTag<View>(it)?.requestFocus() }
         initialDetailsFocusPending = false
-    }
-    if (!isTv) {
-        // Auto-fit (mobile): measure the REAL rendered button width
-        // once laid out. The button's minimumWidth (56dp) is only a
-        // floor — the rendered button is wider (10dp padding each
-        // side + text), so the v2.0.5 maths assumed a 64dp slot and
-        // counted 5 buttons where only 4 fit, cutting the 5th off
-        // at the side (seen on 2.0.6). Measuring the first button
-        // instead adapts to any device/font size. Only shrinks, and
-        // only before an episode is picked.
-        movieEpisodeColumn.post {
-            val w = movieEpisodeColumn.width
-            if (w > 0 && selectedEpisode == 0) {
-                val firstRow = movieEpisodeColumn.getChildAt(0) as? LinearLayout
-                val firstBtn = firstRow?.getChildAt(0)
-                val slot = (firstBtn?.measuredWidth ?: 0) + dp(8)
-                if (slot > 0) {
-                    val fit = (w / slot).coerceIn(2, 5)
-                    if (fit < perRow) buildGrid(fit)
-                }
-            }
-        }
     }
     if (activeEpisode > 0) return
     if (season.episodes.isEmpty()) {
