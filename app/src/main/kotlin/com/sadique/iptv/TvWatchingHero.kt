@@ -9,6 +9,9 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import kotlin.math.abs
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -24,7 +27,46 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
     }
     var index = history.indexOfFirst { it.subjectId == watchingHeroId }.coerceAtLeast(0)
     val navy = 0xff090f20.toInt()
-    val hero = FrameLayout(this).apply {
+    val phone = !isTv
+    val hero = object : FrameLayout(this) {
+        var page: ((Int) -> Unit)? = null
+        private val slop = ViewConfiguration.get(context).scaledTouchSlop
+        private var startX = 0f
+        private var startY = 0f
+        private var dragging = false
+        override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+            if (page == null) return false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = event.x
+                    startY = event.y
+                    dragging = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = abs(event.x - startX)
+                    if (dx > slop && dx > abs(event.y - startY) * 1.5f) {
+                        dragging = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (page == null) return super.onTouchEvent(event)
+            // Empty artwork also receives swipes when no child took the down event.
+            if (event.actionMasked == MotionEvent.ACTION_MOVE && !dragging) onInterceptTouchEvent(event)
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                val dx = event.x - startX
+                if (dragging && event.actionMasked == MotionEvent.ACTION_UP && abs(dx) >= dp(36))
+                    page?.invoke(if (dx < 0) 1 else -1)
+                dragging = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            return true
+        }
+    }.apply {
         background = shape(navy, navy, 12, 0)
         clipToOutline = true
     }
@@ -53,40 +95,45 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
             } else super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         }
     }
-    backdrop.addView(View(this), LinearLayout.LayoutParams(0, -1, .44f))
+    if (!phone) backdrop.addView(View(this), LinearLayout.LayoutParams(0, -1, .44f))
     backdrop.addView(art, LinearLayout.LayoutParams(0, -1, .56f))
     hero.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
     fun fade(direction: GradientDrawable.Orientation, vararg stops: Int) {
         hero.addView(View(this).apply { background = GradientDrawable(direction, stops) },
             FrameLayout.LayoutParams(-1, -1))
     }
-    fade(GradientDrawable.Orientation.LEFT_RIGHT, navy, navy, navy, 0x69090f20, 0x00090f20, 0x00090f20)
-    fade(GradientDrawable.Orientation.BOTTOM_TOP, navy, 0x20090f20, 0x00090f20, 0x00090f20)
-    val info = column().apply { setPadding(dp(17), dp(9), dp(14), dp(10)) }
+    if (phone) {
+        fade(GradientDrawable.Orientation.BOTTOM_TOP, navy, 0xf5090f20.toInt(), 0x97090f20.toInt(), 0x10090f20, 0x20090f20)
+    } else {
+        fade(GradientDrawable.Orientation.LEFT_RIGHT, navy, navy, navy, 0x69090f20, 0x00090f20, 0x00090f20)
+        fade(GradientDrawable.Orientation.BOTTOM_TOP, navy, 0x20090f20, 0x00090f20, 0x00090f20)
+    }
+    val info = column().apply { setPadding(dp(14), dp(if (phone) 94 else 9), dp(14), dp(10)) }
     fun line(size: Int, tint: Int) = label("", size, tint).apply {
         setPadding(0, 0, 0, 0)
+        if (phone) setShadowLayer(5f, 0f, 1f, Color.BLACK)
         includeFontPadding = false
         isSingleLine = true
         ellipsize = TextUtils.TruncateAt.END
         info.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(3) })
     }
-    line(14, cyan).apply {
+    val heading = line(14, cyan).apply {
         text = "Continue Watching"
         setTypeface(null, Typeface.BOLD)
     }
-    val title = line(25, Color.WHITE).apply { setTypeface(null, Typeface.BOLD) }
+    val title = line(if (phone) 22 else 25, Color.WHITE).apply { setTypeface(null, Typeface.BOLD) }
     val meta = line(14, Color.WHITE)
     val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
         max = 100
         progressTintList = ColorStateList.valueOf(cyan)
         progressBackgroundTintList = ColorStateList.valueOf(0xff48546a.toInt())
     }
-    info.addView(progress, LinearLayout.LayoutParams(dp(235), dp(7)).apply { bottomMargin = dp(6) })
+    info.addView(progress, LinearLayout.LayoutParams(if (phone) -1 else dp(235), dp(7)).apply { bottomMargin = dp(6) })
     val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
     info.addView(actions)
     val foreground = LinearLayout(this)
     foreground.addView(info, LinearLayout.LayoutParams(0, -2, .58f))
-    foreground.addView(View(this), LinearLayout.LayoutParams(0, 1, .42f))
+    if (!phone) foreground.addView(View(this), LinearLayout.LayoutParams(0, 1, .42f))
     hero.addView(foreground, FrameLayout.LayoutParams(-1, -2))
     fun action(name: String, icon: Int = 0, run: () -> Unit) = button(name, icon, action = run).apply {
         compactMovieButton(this)
@@ -94,7 +141,14 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
         onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
             if (focused) movieResultsScroll.scrollTo(0, 0)
         }
-        actions.addView(this, LinearLayout.LayoutParams(-2, dp(36)).apply { marginEnd = dp(8) })
+        if (phone) {
+            id = View.generateViewId()
+            setPadding(dp(4), 0, dp(4), 0)
+            isSingleLine = true
+            actions.addView(this, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                if (actions.childCount > 0) marginStart = dp(8)
+            })
+        } else actions.addView(this, LinearLayout.LayoutParams(-2, dp(36)).apply { marginEnd = dp(8) })
     }
     val play = action("Resume", R.drawable.ic_play) {
         rememberMovieBrowsePosition(actions.getChildAt(0))
@@ -128,6 +182,7 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
     fun bind() {
         val entry = history[index]
         watchingHeroId = entry.subjectId
+        if (phone && history.size > 1) heading.text = "Continue Watching    ·    ${index + 1} / ${history.size}"
         title.text = entry.title
         val percent = (entry.progress * 100).roundToInt()
         progress.progress = percent
@@ -152,17 +207,32 @@ internal fun MainActivity.addWatchingHero(history: List<MovieStore.ContinueEntry
     }
     val buttons = mutableListOf<View>(play, details)
     if (history.size > 1) {
-        fun pager(delta: Int, glyph: String, description: String) = action(glyph) {
+        fun move(delta: Int) {
             index = (index + delta + history.size) % history.size
             art.scaleType = ImageView.ScaleType.MATRIX
             bind()
-        }.apply {
-            contentDescription = description
-            tag = "history:$delta"
-            textSize = 21f
         }
-        buttons += pager(-1, "‹", "Previous title")
-        buttons += pager(1, "›", "Next title")
+        if (phone) {
+            hero.page = ::move
+            val next = button("›") { move(1) }.apply {
+                contentDescription = "Next title"
+                textSize = 24f
+                setPadding(0, 0, 0, 0)
+                background = shape(0xbb090f20.toInt(), Color.TRANSPARENT, 24, 0)
+            }
+            hero.addView(next, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.TOP).apply {
+                topMargin = dp(8)
+                marginEnd = dp(8)
+            })
+        } else {
+            fun pager(delta: Int, glyph: String, description: String) = action(glyph) { move(delta) }.apply {
+                contentDescription = description
+                tag = "history:$delta"
+                textSize = 21f
+            }
+            buttons += pager(-1, "‹", "Previous title")
+            buttons += pager(1, "›", "Next title")
+        }
     }
     bind()
     movieResults.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(3) })

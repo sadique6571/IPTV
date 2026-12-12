@@ -344,6 +344,39 @@ class PlayerNavigationTest {
 
     @Test
     @Config(sdk = [35], qualifiers = "w390dp-h844dp-port-xxhdpi-finger")
+    fun phoneHeroSwipesWithoutReplacingThePosterRail() = with(activity) {
+        movieStore.saveProgress(MovieStore.ContinueEntry("show", "The Show", "", 10000, 60000,
+            720, 2, 1, 4, true), false, emptyList())
+        movieStore.saveProgress(MovieStore.ContinueEntry("film", "Film", "", 10000, 60000,
+            720, 1), false, emptyList())
+        movieFeedRecommended = (1..4).map { MovieBox.Movie("m$it", "Movie $it") }
+        openMovies()
+        val root = window.decorView
+        root.measure(View.MeasureSpec.makeMeasureSpec(dp(390), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(dp(844), View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, dp(390), dp(844))
+        val hero = movieResults.getChildAt(0)
+        val resume = hero.findViewWithTag<View>("continue:show")
+        val episodes = hero.findViewWithTag<View>("episodes:show")
+        assertTrue(resume.height >= dp(48) && episodes.left >= resume.right)
+        val rail = movieResults.getChildAt(1)
+        fun swipe(start: Float, end: Float) {
+            for ((step, action) in listOf(0, 2, 1).withIndex()) {
+                val x = hero.width * (start + step * (end - start) / 2)
+                val event = android.view.MotionEvent.obtain(0L, 30L * step, action, x, dp(65).toFloat(), 0)
+                hero.dispatchTouchEvent(event)
+                event.recycle()
+            }
+        }
+        swipe(.8f, .2f)
+        assertEquals("continue:film", resume.tag)
+        swipe(.2f, .8f)
+        assertEquals("continue:show", resume.tag)
+        assertSame(rail, movieResults.getChildAt(1))
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w390dp-h844dp-port-xxhdpi-finger")
     fun phonePlayerKeepsBorderlessIconsAcrossFullscreenRotation() = with(activity) {
         assertFalse(isTv)
         assertPlayerCorners()
