@@ -105,6 +105,7 @@ class MainActivity : Activity() {
     internal lateinit var channelLibrary: LinearLayout
     internal var browseHidden = false
     internal lateinit var rootView: LinearLayout
+    internal lateinit var headerSearch: ImageButton
     internal lateinit var headerMore: ImageButton
     internal lateinit var headerClose: ImageButton
     internal lateinit var headerView: LinearLayout
@@ -131,7 +132,7 @@ class MainActivity : Activity() {
             mainHandler.postDelayed(this, 1000)
         }
     }
-    internal lateinit var playerPane: LinearLayout
+    private lateinit var playerPane: LinearLayout
     // The split container (browse pane + player pane). Kept as a field
     // so onConfigurationChanged can re-lay it out on rotation without
     // recreating the activity (see applyOrientationLayout).
@@ -263,6 +264,7 @@ class MainActivity : Activity() {
     internal var allowMainFrameHosts: Set<String> = emptySet()
     internal val ytLivePollRunnable = Runnable { pollYtLive() }
     internal var fullScreen = false
+    internal var liveInfo: TextView? = null
     internal var liveRowHeight = 0
     internal var highlightedRow: View? = null
     internal var currentMatches = emptyList<Channel>()
@@ -514,8 +516,9 @@ class MainActivity : Activity() {
         headerView = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = brightGlassShape()
-            setPadding(dp(10), dp(5), dp(8), dp(5))
+            background = if (isTv) ColorDrawable(Color.TRANSPARENT) else brightGlassShape()
+            val verticalInset = if (isTv) 0 else dp(5)
+            setPadding(dp(10), verticalInset, dp(8), verticalInset)
         }
         val phoneHeader = !isTv
         val headerBar = if (phoneHeader) LinearLayout(this).apply {
@@ -570,13 +573,31 @@ class MainActivity : Activity() {
         })
         networkLabel.visibility = if (viewing.showUsage) View.VISIBLE else View.INVISIBLE
         if (isTv) {
+            headerSearch = ImageButton(this).apply {
+                id = View.generateViewId()
+                setImageResource(R.drawable.ic_search)
+                imageTintList = ColorStateList.valueOf(Color.WHITE)
+                background = overlayButtonBackground()
+                contentDescription = "Search · hold for voice"
+                setOnClickListener {
+                    if (moviesOpen) {
+                        if (!moviesListPane.isShown) showMoviesList()
+                        movieSearchInput.requestFocus()
+                    } else {
+                        if (browseHidden) returnToChannelList()
+                        channelSearchInput.requestFocus()
+                    }
+                }
+                setOnLongClickListener { viewing.voice(); true }
+            }
+            headerBar.addView(headerSearch, LinearLayout.LayoutParams(dp(44), dp(44)))
             headerBar.addView(viewing.clock(),
                 LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
         }
         headerBar.addView(ImageButton(this).apply {
             headerMore = this
             id = View.generateViewId()
-            setImageResource(R.drawable.ic_more)
+            setImageResource(if (isTv) android.R.drawable.ic_menu_preferences else R.drawable.ic_more)
             imageTintList = ColorStateList.valueOf(textColor)
             background = overlayButtonBackground()
             contentDescription = "More options"
@@ -1132,6 +1153,15 @@ class MainActivity : Activity() {
         })
         if (sideBySide) {
             playerPane.addView(screen, LinearLayout.LayoutParams(-1, 0, 1f))
+            if (isTv) {
+                liveInfo = label("", 18, Color.WHITE).apply {
+                    setTypeface(null, Typeface.BOLD)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    isSingleLine = true
+                    visibility = View.GONE
+                }
+                playerPane.addView(liveInfo)
+            }
         } else {
             // Portrait phone/tablet: fixed 16:9 player, capped so very wide
             // screens do not push the list off-screen.
@@ -1208,6 +1238,7 @@ class MainActivity : Activity() {
                 }
                 override fun onLiveHeightChanged(height: Int) {
                     liveRowHeight = height
+                    updateLiveInfo()
                     highlightedRow?.findViewWithTag<TextView>("eq")?.let { updatePlayingBadge(it) }
                 }
                 override fun onTracksChanged(

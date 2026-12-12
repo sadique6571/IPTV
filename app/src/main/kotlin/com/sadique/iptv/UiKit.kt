@@ -445,7 +445,7 @@ internal fun Context.playerDisc(fill: Int, stroke: Int, width: Int) = GradientDr
 }
 
 internal fun Context.playPauseButtonBackground() = StateListDrawable().apply {
-    addState(intArrayOf(android.R.attr.state_focused), playerDisc(Color.WHITE, cyan, 2))
+    addState(intArrayOf(android.R.attr.state_focused), playerDisc(if (isTvDevice()) cyan else Color.WHITE, cyan, 2))
     addState(intArrayOf(android.R.attr.state_pressed), playerDisc(Color.WHITE, cyan, 1))
     addState(intArrayOf(), playerDisc(Color.WHITE, Color.TRANSPARENT, 0))
 }

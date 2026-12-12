@@ -74,7 +74,7 @@ internal class Viewing(private val host: MainActivity) {
             }.setPositiveButton("Done", null).show()
     }
 
-    private fun voice() {
+    fun voice() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PROMPT, if (host.moviesOpen) "Movie or series" else "Channel")

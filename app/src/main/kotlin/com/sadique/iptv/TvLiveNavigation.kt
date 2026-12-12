@@ -15,7 +15,7 @@ internal fun MainActivity.moveLiveFocus(event: KeyEvent): Boolean {
         if (browseHidden) backToTvButton.requestFocus() else focusPlayingRowOrFirst()
         return true
     }
-    val headers = listOf(backToTvButton, moviesHeaderButton, headerMore, headerClose)
+    val headers = listOf(backToTvButton, moviesHeaderButton, headerSearch, headerMore, headerClose)
     val controls = playerActions.visibleActions().filter { it.isShown }
     val recovery = liveRecoveryActions?.getChildAt(0)
     fun move(view: View?) = view?.takeIf { it.isShown && it.isEnabled }?.requestFocus() == true

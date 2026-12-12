@@ -160,7 +160,8 @@ internal fun MainActivity.play(channel: Channel, focusRow: Boolean = true, resta
         else -> {
             status.text = "Connecting to stream…"
             val preferred = getSharedPreferences("iptv_live_quality", Context.MODE_PRIVATE)
-                .getString(channel.qualityPreferenceKey(), null)?.takeUnless { dataSaver && (it.substringBefore(':').toIntOrNull() ?: 0) > 720 }
+                .getString(channel.qualityPreferenceKey(), null)
+                ?.takeUnless { dataSaver && (it.substringBefore(':').toIntOrNull() ?: 0) > 720 }
             playerController?.setLiveCaptions(liveCaptions)
             val live = viewing.source(channel)
             if (live.tamashaSlug.isNotBlank() && live.tamashaPrimary) {
@@ -253,7 +254,15 @@ internal fun MainActivity.firstOverlayControlId(): Int {
 internal fun MainActivity.canAutoHidePlayerControls(): Boolean =
     fullScreen
 
+internal fun MainActivity.updateLiveInfo() {
+    liveInfo?.apply {
+        visibility = if (selected != null && !moviesOpen && !fullScreen) View.VISIBLE else View.GONE
+        text = selected?.name.orEmpty() + if (liveRowHeight > 0) "    ·    ${liveRowHeight}p" else ""
+    }
+}
+
 internal fun MainActivity.applyControlVisibility() {
+    updateLiveInfo()
     val oldFocus = overlayBar.findFocus()
     val movie = playingMovie != null
     val channel = selected != null && !movie
@@ -302,7 +311,7 @@ internal fun MainActivity.applyControlVisibility() {
     movieQualityButton.contentDescription = "Quality"
     goLiveButton.visibility = if (live) View.VISIBLE else View.GONE
     goLiveButton.text = if (playerController?.isTimeShifting == true) "Go Live" else "LIVE"
-    topBar.visibility = if ((movie || channel) && visible || moviesOpen) View.VISIBLE else View.GONE
+    topBar.visibility = if ((movie || channel && (!isTv || fullScreen)) && visible || moviesOpen) View.VISIBLE else View.GONE
     topBar.findViewWithTag<View>("playerClock")?.visibility = if (fullScreen) View.VISIBLE else View.GONE
     topBackButton.visibility = if (movie && fullScreen) View.VISIBLE else View.GONE
     topTitleLabel.text = if (movie) topBarTitle() else selected?.name ?: if (moviesOpen) {

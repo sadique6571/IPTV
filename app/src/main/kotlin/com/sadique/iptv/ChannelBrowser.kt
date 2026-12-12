@@ -321,7 +321,7 @@ internal fun MainActivity.populate(preserveScroll: Boolean = false) {
         "M3U" -> playlistStore.active()?.name ?: "My playlist"
         "Favs" -> "Favorites"
         "Recent" -> "Recent"
-        else -> "Checked streams"
+        else -> if (filter == "All") "All channels" else filter
     }
     catalogTitle.text = "$sourceName · ${matches.size}" +
         if (query.isEmpty()) "" else " · $query"
@@ -630,11 +630,11 @@ internal fun MainActivity.markPlayingRow() {
     next?.findViewWithTag<TextView>("eq")?.let { updatePlayingBadge(it) }
     if (highlightedRow === next) return
     highlightedRow?.apply {
-        if (!hasFocus() || !isTv) background = rowBackground(false)
+        if (!isFocused || !isTv) background = rowBackground(false)
         findViewWithTag<View>("eq")?.visibility = View.GONE
     }
     next?.apply {
-        if (!hasFocus() || !isTv) background = rowBackground(true)
+        if (!isFocused || !isTv) background = rowBackground(true)
         findViewWithTag<View>("eq")?.visibility = View.VISIBLE
     }
     highlightedRow = next
