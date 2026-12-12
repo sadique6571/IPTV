@@ -52,6 +52,34 @@ jobs:
           if [[ ! -f "$sdk_root/platforms/android-35/android.jar" || ! -x "$sdk_root/build-tools/35.0.0/aapt2" ]]; then
             sdkmanager --sdk_root="$sdk_root" 'platforms;android-35' 'build-tools;35.0.0'
           fi
+      # Robolectric resolves these outside Gradle's dependency cache.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-android-14-15-i7-v1
+      - name: Prepare Android test runtimes
+        run: |
+          set -euo pipefail
+          for version in 14-robolectric-10818077-i7 15-robolectric-12650502-i7; do
+            path="org/robolectric/android-all-instrumented/$version"
+            folder="$HOME/.m2/repository/$path"
+            mkdir -p "$folder"
+            for ext in pom jar; do
+              file="android-all-instrumented-$version.$ext"
+              dest="$folder/$file"
+              if [ -s "$dest" ]; then continue; fi
+              for repo in https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+                url="$repo/$path/$file"
+                if curl -fsSL --retry 1 --max-time 120 "$url.sha1" -o "$dest.sha1" &&
+                   curl -fsSL --retry 1 --max-time 180 "$url" -o "$dest.part" &&
+                   echo "$(cut -c1-40 "$dest.sha1")  $dest.part" | sha1sum -c -; then
+                  mv "$dest.part" "$dest"
+                  break
+                fi
+              done
+              test -s "$dest"
+            done
+          done
       - name: Run unit tests and Android lint
         run: |
           # --quiet: Gradle's default output logs every downloaded file
